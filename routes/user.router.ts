@@ -9,9 +9,10 @@ import {
   emptyQuerySchema,
 } from "../src/schemas/legacy.schemas";
 
+import { authenticate } from "../src/middleware/authenticate";
 import * as userController from "../controllers/userController";
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { requireAuth } = require("../middleware/authMiddleware");
+
+const requireAuth = authenticate();
 
 const userRouter = Router();
 

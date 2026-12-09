@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { authenticate } from "../../middleware/authenticate";
 import { validate } from "../../middleware/validate";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { emptyAuthSchema, sessionParamsSchema } from "./auth.schemas";
@@ -6,20 +7,19 @@ import {
   listSessionsController,
   revokeSessionController,
 } from "./auth.controller";
-import { requireSessionAuth } from "./requireSessionAuth";
 
 export function createSessionsRouter(): Router {
   const router = Router();
 
   router.get(
     "/sessions",
-    requireSessionAuth,
+    authenticate(),
     validate(emptyAuthSchema),
     asyncHandler(listSessionsController)
   );
   router.delete(
     "/sessions/:familyId",
-    requireSessionAuth,
+    authenticate(),
     validate(sessionParamsSchema),
     asyncHandler(revokeSessionController)
   );
