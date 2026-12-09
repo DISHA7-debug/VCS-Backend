@@ -30,6 +30,7 @@ export interface SafeUserDto {
     followers: number;
     following: number;
     repos: number;
+    storageBytes: number;
   };
   createdAt?: Date;
 }
@@ -46,6 +47,7 @@ export function toSafeUserDto(user: UserDocument): SafeUserDto {
       followers: user.counts?.followers ?? 0,
       following: user.counts?.following ?? 0,
       repos: user.counts?.repos ?? 0,
+      storageBytes: user.counts?.storageBytes ?? 0,
     },
     createdAt: user.createdAt,
   };

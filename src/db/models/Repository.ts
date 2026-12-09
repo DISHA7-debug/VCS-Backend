@@ -17,6 +17,7 @@ export interface RepositoryDocument extends Document {
   starCount: number;
   openIssueCount: number;
   issueCounter: number;
+  sizeBytes: number;
   pushedAt: Date | null;
   createdAt?: Date;
   updatedAt?: Date;
@@ -92,6 +93,11 @@ const repositorySchema = new Schema<RepositoryDocument>(
       min: 0,
     },
     issueCounter: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    sizeBytes: {
       type: Number,
       default: 0,
       min: 0,

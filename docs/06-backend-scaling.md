@@ -146,7 +146,7 @@ Targets to try to meet on a small instance: p95 below 200 ms for cached reads an
 
 - Free tiers have connection and storage limits; document them and the upgrade path.
 - Rough storage: 5 million blobs at 20 KB average is about 100 GB; with per-repo dedupe the real figure is lower. Decide quotas per user for the public demo (for example 100 MB per repo).
-- Add per-user and per-repo quotas to protect the demo bucket from abuse.
+- Add per-user and per-repo quotas to protect the demo bucket from abuse (`REPO_QUOTA_BYTES` defaults to 100 MB per repo; `USER_QUOTA_BYTES` defaults to 500 MB per user).
 
 ## 12. Scaling checklist
 
