@@ -57,7 +57,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use("/api/v1/auth", createAuthRouter(limiters));
   app.use("/api/v1/me", createMeRouter());
   app.use("/api/v1/users", createUsersRouter());
-  app.use("/api/v1/repos", createReposRouter());
+  app.use("/api/v1/repos", createReposRouter(limiters));
   app.use("/", mainRouter);
 
   app.use(notFoundHandler);

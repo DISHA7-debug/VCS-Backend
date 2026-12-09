@@ -5,11 +5,13 @@ import { ApiError } from "../../utils/apiError";
 export const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
 export const OBJECT_ID_HEX_REGEX = /^[a-f0-9]{24}$/i;
 export const BLOB_KEY_REGEX = /^repos\/[a-f0-9]{24}\/objects\/[a-f0-9]{64}$/;
+export const REPO_OBJECTS_PREFIX_REGEX = /^repos\/[a-f0-9]{24}\/objects\/$/;
 
 export interface StorageObjectHead {
   sizeBytes: number;
   contentType?: string;
   etag?: string;
+  checksumSha256?: string;
 }
 
 export interface PresignedPutOptions {
@@ -31,15 +33,16 @@ export interface StorageProvider {
   ): Promise<void>;
   head(key: string): Promise<StorageObjectHead | null>;
   delete(key: string): Promise<void>;
+  listKeys(prefix: string): Promise<string[]>;
+  deletePrefix(prefix: string): Promise<number>;
   getPresignedPutUrl(key: string, options?: PresignedPutOptions): Promise<string>;
   getPresignedGetUrl(key: string, options?: PresignedGetOptions): Promise<string>;
 }
 
 /**
- * Builds an isolated per-repository S3 key strictly from a validated ObjectId and lowercase SHA-256 hash.
- * Never accepts client-supplied paths or key fragments.
+ * Builds an isolated per-repository S3 key prefix strictly from a validated ObjectId.
  */
-export function buildBlobObjectKey(repoId: string, hash: string): string {
+export function buildRepoObjectsPrefix(repoId: string): string {
   if (
     typeof repoId !== "string" ||
     !OBJECT_ID_HEX_REGEX.test(repoId) ||
@@ -47,13 +50,32 @@ export function buildBlobObjectKey(repoId: string, hash: string): string {
   ) {
     throw ApiError.badRequest("INVALID_REPO_ID", "Invalid repository id");
   }
+  return `repos/${repoId.toLowerCase()}/objects/`;
+}
+
+export function assertValidRepoObjectsPrefix(prefix: string): string {
+  if (typeof prefix !== "string" || !REPO_OBJECTS_PREFIX_REGEX.test(prefix)) {
+    throw ApiError.badRequest(
+      "INVALID_OBJECT_PREFIX",
+      "Storage object prefix must match repos/<repoId>/objects/"
+    );
+  }
+  return prefix;
+}
+
+/**
+ * Builds an isolated per-repository S3 key strictly from a validated ObjectId and lowercase SHA-256 hash.
+ * Never accepts client-supplied paths or key fragments.
+ */
+export function buildBlobObjectKey(repoId: string, hash: string): string {
+  const prefix = buildRepoObjectsPrefix(repoId);
   if (typeof hash !== "string" || !SHA256_HEX_REGEX.test(hash)) {
     throw ApiError.badRequest(
       "INVALID_BLOB_HASH",
       "Blob hash must be a 64-character lowercase SHA-256 hex digest"
     );
   }
-  return `repos/${repoId.toLowerCase()}/objects/${hash}`;
+  return `${prefix}${hash}`;
 }
 
 export function assertValidBlobKey(key: string): string {

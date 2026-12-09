@@ -24,6 +24,11 @@ import { escapeRegExp } from "../../utils/regex";
 import { recordAuditLog } from "../audit/audit.service";
 import type { SessionMeta } from "../auth/auth.service";
 import { releaseUserStorageBytes } from "../storage/quota.service";
+import {
+  buildRepoObjectsPrefix,
+  createStorageProviderFromEnv,
+  type StorageProvider,
+} from "../../services/storage";
 
 export interface SafeRepoOwnerDto {
   id: string;
@@ -313,10 +318,21 @@ export async function updateRepositorySettings(
 export async function deleteRepositoryByDoc(
   repo: RepositoryDocument,
   actorId: string,
-  meta: SessionMeta = {}
+  meta: SessionMeta = {},
+  storage?: StorageProvider
 ): Promise<void> {
+  const repoId = extractObjectId(repo._id);
   const ownerId = extractObjectId(repo.owner);
   const reclaimedBytes = repo.sizeBytes ?? 0;
+
+  if (
+    storage ||
+    process.env.S3_ENDPOINT ||
+    (process.env.NODE_ENV !== "test" && process.env.S3_BUCKET)
+  ) {
+    const provider = storage ?? createStorageProviderFromEnv();
+    await provider.deletePrefix(buildRepoObjectsPrefix(repoId));
+  }
 
   await Promise.all([
     IssueModel.deleteMany({ repo: repo._id }),
@@ -331,12 +347,11 @@ export async function deleteRepositoryByDoc(
     { $inc: { "counts.repos": -1 } }
   );
   await releaseUserStorageBytes(ownerId, reclaimedBytes);
-  // TODO(phase2d/phase4): Enqueue S3 object prefix deletion under repos/<repoId>/objects/ in the maintenance sweep job.
 
   await recordAuditLog({
     actor: actorId,
     action: "repo.deleted",
-    target: String(repo._id),
+    target: repoId,
     ip: meta.ip,
     userAgent: meta.userAgent,
   });
