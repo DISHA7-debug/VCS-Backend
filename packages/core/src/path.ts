@@ -15,6 +15,11 @@ export type PathValidationResult =
   | { ok: true; path: string }
   | { ok: false; reason: string };
 
+export interface TreePathCollision {
+  normalizedKey: string;
+  paths: string[];
+}
+
 /**
  * Validates repository-relative file paths per docs/03-system-design.md §5:
  * forward slashes, relative, no leading /, no .., no empty or . segments,
@@ -67,4 +72,40 @@ export function assertValidRepoPath(rawPath: string): string {
     throw new CoreValidationError("INVALID_PATH", result.reason);
   }
   return result.path;
+}
+
+/**
+ * Detects paths that collide on case-insensitive or Unicode-normalizing filesystems
+ * (e.g. macOS APFS/HFS+ folding NFC/NFD or upper/lowercase into the same file).
+ * Returned as warnings for CLI checkout; not rejected by the server.
+ */
+export function detectTreeCollisions(paths: readonly string[]): TreePathCollision[] {
+  const groups = new Map<string, Set<string>>();
+
+  for (const p of paths) {
+    const key = p.normalize("NFC").toLowerCase();
+    let bucket = groups.get(key);
+    if (!bucket) {
+      bucket = new Set<string>();
+      groups.set(key, bucket);
+    }
+    bucket.add(p);
+  }
+
+  const collisions: TreePathCollision[] = [];
+  for (const [normalizedKey, bucket] of groups.entries()) {
+    if (bucket.size > 1) {
+      const sorted = [...bucket].sort((a, b) =>
+        Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"))
+      );
+      collisions.push({ normalizedKey, paths: sorted });
+    }
+  }
+
+  return collisions.sort((a, b) =>
+    Buffer.compare(
+      Buffer.from(a.normalizedKey, "utf8"),
+      Buffer.from(b.normalizedKey, "utf8")
+    )
+  );
 }

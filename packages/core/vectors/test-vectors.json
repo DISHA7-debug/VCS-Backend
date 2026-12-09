@@ -41,6 +41,49 @@
       ],
       "canonicalPayload": "100644 README.md e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n100755 scripts/build.sh ab9c7f3dc9df904e527dbf7ce8da91d55115765069977afe23db4f111ac97821\n100644 src/index.ts 0d0621be02e4bac0222b1b333cd7e582f87a26b4bb05f92d1804b3554b5b2966",
       "treeHash": "0ca1e6401bf8d35c2b40cd2342cf769e9ffe73fdf01d540b5190bfeedb0881fd"
+    },
+    {
+      "name": "unicode_and_mixed_case_utf8_sort",
+      "entries": [
+        {
+          "path": "😀.txt",
+          "blob": "0d0621be02e4bac0222b1b333cd7e582f87a26b4bb05f92d1804b3554b5b2966",
+          "size": 17,
+          "mode": "100644"
+        },
+        {
+          "path": ".txt",
+          "blob": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "100644"
+        },
+        {
+          "path": "a.txt",
+          "blob": "ab9c7f3dc9df904e527dbf7ce8da91d55115765069977afe23db4f111ac97821",
+          "size": 7,
+          "mode": "100644"
+        },
+        {
+          "path": "Z.txt",
+          "blob": "0d0621be02e4bac0222b1b333cd7e582f87a26b4bb05f92d1804b3554b5b2966",
+          "size": 17,
+          "mode": "100644"
+        },
+        {
+          "path": "café.txt",
+          "blob": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "100644"
+        },
+        {
+          "path": "café.txt",
+          "blob": "ab9c7f3dc9df904e527dbf7ce8da91d55115765069977afe23db4f111ac97821",
+          "size": 7,
+          "mode": "100644"
+        }
+      ],
+      "canonicalPayload": "100644 Z.txt 0d0621be02e4bac0222b1b333cd7e582f87a26b4bb05f92d1804b3554b5b2966\n100644 a.txt ab9c7f3dc9df904e527dbf7ce8da91d55115765069977afe23db4f111ac97821\n100644 café.txt ab9c7f3dc9df904e527dbf7ce8da91d55115765069977afe23db4f111ac97821\n100644 café.txt e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n100644 .txt e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n100644 😀.txt 0d0621be02e4bac0222b1b333cd7e582f87a26b4bb05f92d1804b3554b5b2966",
+      "treeHash": "2ae1dea314b8bb5cd27d727f86bd40bf1bdb158a1a55801a46cd057cf361bd8a"
     }
   ],
   "commits": [
@@ -95,7 +138,11 @@
       "src/index.ts",
       "packages/core/src/hash.ts",
       "a/b/.hidden-file",
-      "dir.v1/file-name_1.ts"
+      "dir.v1/file-name_1.ts",
+      "docs/café.md",
+      "docs/café-nfd.md",
+      "emoji/🚀.txt",
+      "中文/目录.ts"
     ],
     "invalid": [
       "",
@@ -116,6 +163,85 @@
       "a/.reposphere/config",
       ".REPOSPHERE/x",
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+  },
+  "collisions": [
+    {
+      "paths": [
+        "README.md",
+        "readme.md"
+      ],
+      "expectedKeys": [
+        "readme.md"
+      ]
+    },
+    {
+      "paths": [
+        "docs/café.txt",
+        "docs/café.txt",
+        "docs/CAFÉ.txt"
+      ],
+      "expectedKeys": [
+        "docs/café.txt"
+      ]
+    },
+    {
+      "paths": [
+        "src/a.ts",
+        "src/b.ts"
+      ],
+      "expectedKeys": []
+    }
+  ],
+  "hostile": {
+    "invalidModes": [
+      "120000",
+      "040000",
+      "100664",
+      "755",
+      ""
+    ],
+    "forgedAuthors": [
+      {
+        "name": "inject",
+        "authorName": "Alice\nparent 0000000000000000000000000000000000000000000000000000000000000000",
+        "authorEmail": "a@b.com"
+      },
+      {
+        "name": "cr_inject",
+        "authorName": "Alice\rSpoof",
+        "authorEmail": "a@b.com"
+      },
+      {
+        "name": "nul_byte",
+        "authorName": "Alice\u0000",
+        "authorEmail": "a@b.com"
+      },
+      {
+        "name": "angle_name",
+        "authorName": "Alice <fake@evil.com>",
+        "authorEmail": "a@b.com"
+      },
+      {
+        "name": "angle_email",
+        "authorName": "Alice",
+        "authorEmail": "a@b.com> 123\n\nforged"
+      },
+      {
+        "name": "empty_name",
+        "authorName": "   ",
+        "authorEmail": "a@b.com"
+      },
+      {
+        "name": "oversized_name",
+        "authorName": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "authorEmail": "a@b.com"
+      },
+      {
+        "name": "oversized_email",
+        "authorName": "Alice",
+        "authorEmail": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@b.com"
+      }
     ]
   }
 }

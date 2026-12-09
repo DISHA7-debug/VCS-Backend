@@ -86,7 +86,7 @@ Rules:
 |-------|------|-------|
 | `email` | verification, reset, "password changed" | Retry with backoff; idempotent by job id |
 | `notifications` | fan-out on issue/comment/star/follow | Writes Notification docs, emits Socket.IO events |
-| `maintenance` | orphan-blob sweep, counter reconciliation, expired token cleanup | Scheduled (repeatable jobs) |
+| `maintenance` | orphan-blob sweep, deleted-repo S3 prefix cleanup (`repos/<repoId>/objects/`), counter reconciliation, expired token cleanup | Scheduled (repeatable jobs) |
 | `post-push` (stretch) | language stats, sample hash verification | Can become an AWS Lambda |
 
 Run the worker as a separate process from the same codebase. Set concurrency per queue; add a dead-letter or failed-jobs view; expose queue depth as a metric.

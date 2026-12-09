@@ -148,7 +148,13 @@ sequenceDiagram
 
 Concurrency: the branch update is `findOneAndUpdate({repo, name, head: expectedOldHead}, {head: newHead})`. No match means another push won; return `409 NON_FAST_FORWARD` and the CLI asks the user to pull first. Commit inserts are idempotent (unique `{repo, hash}`), so retries are safe.
 
-Verification note: presigned PUT URLs can carry a checksum requirement; regardless, finalize must verify existence and size, and a background job may sample-verify content hashes.
+Verification note: presigned PUT URLs can carry signed `ContentLength` and `ChecksumSHA256`; regardless, finalize must verify existence and size via `HEAD`, and a background job may sample-verify content hashes.
+
+Quota accounting rules (enforced per repo via `REPO_QUOTA_BYTES` and per user via `USER_QUOTA_BYTES`):
+1. **Reserve at `push/init`:** Sum declared sizes of blobs that are *not* already present in the repository (`missingBlobs` only—never count existing repo blobs twice) and verify/reserve against `REPO_QUOTA_BYTES` and `USER_QUOTA_BYTES`.
+2. **Reconcile at `push/finalize`:** After `HEAD` verifies actual uploaded byte lengths in object storage, reconcile reserved bytes to verified bytes (`delta = verifiedTotal - reservedTotal`) so final `Repository.sizeBytes` and `User.counts.storageBytes` match exact stored sizes.
+3. **Release on failure or expiry:** If a push fails validation, aborts, or its upload session expires before finalizing, release any unfinalized byte reservation cleanly.
+4. **Reclaim on repo delete:** Deleting a repository subtracts `Repository.sizeBytes` from `User.counts.storageBytes` immediately and queues S3 object prefix removal under `repos/<repoId>/objects/`.
 
 ### 7.2 Pull and clone
 
