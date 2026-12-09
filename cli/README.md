@@ -36,3 +36,8 @@ Or invoke directly via `node cli/dist/cli.js --help` (or `npx -p @disha7-debug/r
 - `reposphere push [branch] [--remote <url>]`
 - `reposphere pull [branch] [--remote <url>]`
 - `reposphere clone <remote> [dir] [-b <branch>]`
+
+## Publishing
+
+See [`docs/cli-publishing.md`](https://github.com/DISHA7-debug/VCS-Backend/blob/main/docs/cli-publishing.md) in the `VCS-Backend` repository for the full `npm pack` verification checklist and `npm publish` instructions.
+
