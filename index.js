@@ -1,13 +1,11 @@
-const express = require("express");
 const dotenv = require("dotenv");
-const cors = require("cors");
 const mongoose = require("mongoose");
 const http = require("node:http");
 const { Server } = require("socket.io");
 const yargs = require("yargs");
 const { hideBin } = require("yargs/helpers");
 
-const mainRouter = require("./routes/main.router");
+const { createApp } = require("./app");
 
 // ✅ IMPORTANT: put this on TOP before yargs runs
 let serverStarted = false;
@@ -41,22 +39,8 @@ function startServer() {
 
   serverStarted = true;
 
-  const app = express();
+  const app = createApp();
   const PORT = env.PORT;
-
-  // ✅ Middleware
-  app.use(express.json({ limit: "1mb" }));
-
-  // ✅ CORS FIX (works with Amplify)
-  app.use(cors({ origin: "*" }));
-
-  // ✅ Health check for Render
-  app.get("/", (req, res) => {
-    res.status(200).send("Backend is running ✅");
-  });
-
-  // ✅ Routes
-  app.use("/", mainRouter);
 
   // ✅ Create server
   const httpServer = http.createServer(app);
