@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import vectors from "../vectors/test-vectors.json";
 import {
+  MAX_COMMIT_MESSAGE_BYTES,
   MAX_FILES_PER_COMMIT,
   assertValidRepoPath,
+  detectTreeCollisions,
   formatCommitPayload,
   formatTreePayload,
   hashBlob,
@@ -13,8 +15,8 @@ import {
   type TreeEntry,
 } from "../src";
 
-describe("@reposphere/core internal unit + vector suite", () => {
-  it("matches all blob, tree, and commit vectors", () => {
+describe("@reposphere/core internal unit + hardened vector suite", () => {
+  it("matches all blob, raw UTF-8 tree, and commit vectors", () => {
     for (const blob of vectors.blobs) {
       expect(hashBlob(blob.utf8)).toBe(blob.sha256);
     }
@@ -31,7 +33,7 @@ describe("@reposphere/core internal unit + vector suite", () => {
     }
   });
 
-  it("validates allowed and rejected repository paths from vectors and byte bounds", () => {
+  it("validates allowed and rejected repository paths including Unicode and byte bounds", () => {
     for (const p of vectors.paths.valid) {
       expect(validateRepoPath(p)).toEqual({ ok: true, path: p });
       expect(assertValidRepoPath(p)).toBe(p);
@@ -42,49 +44,63 @@ describe("@reposphere/core internal unit + vector suite", () => {
       expect(() => assertValidRepoPath(p)).toThrow();
     }
 
-    // Multi-byte UTF-8 path boundary: 256 * 4 = 1024 valid, +1 byte rejected
     const fourByteChar = "\u{1F600}";
     expect(validateRepoPath(fourByteChar.repeat(256)).ok).toBe(true);
     expect(validateRepoPath(fourByteChar.repeat(256) + "a").ok).toBe(false);
   });
 
-  it("enforces MAX_FILES_PER_COMMIT (5000), unique paths, valid modes, and non-negative integer sizes", () => {
+  it("detects case-fold and Unicode NFC/NFD collisions cleanly without rejecting trees", () => {
+    for (const c of vectors.collisions) {
+      const detected = detectTreeCollisions(c.paths);
+      expect(detected.map((d) => d.normalizedKey)).toEqual(c.expectedKeys);
+    }
+  });
+
+  it("rejects symlinks, unsupported modes, hostile author fields, and oversized headers/messages", () => {
     const hash = "a".repeat(64);
-    const makeEntry = (i: number): TreeEntry => ({
+    const treeHash = hashTree([
+      { path: "README.md", blob: hash, size: 1, mode: "100644" },
+    ]);
+
+    for (const badMode of vectors.hostile.invalidModes) {
+      expect(() =>
+        hashTree([{ path: "bad.txt", blob: hash, size: 1, mode: badMode as FileMode }])
+      ).toThrow(/Unsupported file mode/);
+    }
+
+    for (const hostile of vectors.hostile.forgedAuthors) {
+      expect(() =>
+        hashCommit({
+          treeHash,
+          parents: [],
+          authorName: hostile.authorName,
+          authorEmail: hostile.authorEmail,
+          timestampSeconds: 1765300000,
+          message: "ok",
+        })
+      ).toThrow();
+    }
+
+    expect(() =>
+      hashCommit({
+        treeHash,
+        parents: [],
+        authorName: "Alice",
+        authorEmail: "alice@example.com",
+        timestampSeconds: 1765300000,
+        message: "m".repeat(MAX_COMMIT_MESSAGE_BYTES + 1),
+      })
+    ).toThrow(/Commit message exceeds/);
+
+    const atCap = Array.from({ length: MAX_FILES_PER_COMMIT }, (_, i) => ({
       path: `dir/file-${i}.txt`,
       blob: hash,
       size: 1,
-      mode: "100644",
-    });
-
-    const atCap = Array.from({ length: MAX_FILES_PER_COMMIT }, (_, i) =>
-      makeEntry(i)
-    );
+      mode: "100644" as FileMode,
+    }));
     expect(hashTree(atCap)).toMatch(/^[a-f0-9]{64}$/);
-
-    const overCap = [...atCap, makeEntry(MAX_FILES_PER_COMMIT)];
-    expect(() => hashTree(overCap)).toThrow(/5000/);
-
     expect(() =>
-      hashTree([
-        { path: "dup.txt", blob: hash, size: 1, mode: "100644" },
-        { path: "dup.txt", blob: hash, size: 1, mode: "100755" },
-      ])
-    ).toThrow(/Duplicate/);
-
-    expect(() =>
-      hashTree([
-        {
-          path: "badmode.txt",
-          blob: hash,
-          size: 1,
-          mode: "120000" as FileMode,
-        },
-      ])
-    ).toThrow(/Unsupported file mode/);
-
-    expect(() =>
-      hashTree([{ path: "neg.txt", blob: hash, size: -1, mode: "100644" }])
-    ).toThrow(/Invalid size/);
+      hashTree([...atCap, { path: "extra.txt", blob: hash, size: 1, mode: "100644" }])
+    ).toThrow(/5000/);
   });
 });

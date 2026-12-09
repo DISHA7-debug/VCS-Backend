@@ -327,6 +327,7 @@ export async function deleteRepositoryByDoc(
     { $inc: { "counts.repos": -1 } }
   );
   await releaseUserStorageBytes(ownerId, reclaimedBytes);
+  // TODO(phase2d/phase4): Enqueue S3 object prefix deletion under repos/<repoId>/objects/ in the maintenance sweep job.
 
   await recordAuditLog({
     actor: actorId,
