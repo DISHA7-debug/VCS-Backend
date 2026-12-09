@@ -43,7 +43,7 @@ export function decodeCursor(rawCursor?: string): CursorPayload | null {
       id: new mongoose.Types.ObjectId(decoded.i),
     };
   } catch {
-    throw ApiError.badRequest("Invalid pagination cursor", "INVALID_CURSOR");
+    throw ApiError.badRequest("INVALID_CURSOR", "Invalid pagination cursor");
   }
 }
 

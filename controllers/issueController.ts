@@ -37,7 +37,7 @@ export async function createIssue(req: Request, res: Response): Promise<void> {
   markDeprecated(res);
   const repoId = req.body.repoId || req.body.repository;
   if (!repoId) {
-    throw ApiError.badRequest("repoId is required", "VALIDATION_ERROR");
+    throw ApiError.badRequest("VALIDATION_ERROR", "repoId is required");
   }
 
   const repo = await RepositoryModel.findById(repoId);

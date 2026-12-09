@@ -6,7 +6,11 @@ import {
   logoutSession,
   refreshSession,
   registerUser,
+  requestPasswordReset,
+  resendVerificationEmail,
+  resetPasswordWithToken,
   revokeUserSession,
+  verifyEmailToken,
 } from "./auth.service";
 import {
   extractBearerToken,
@@ -105,5 +109,48 @@ export async function revokeSessionController(req: Request, res: Response): Prom
   const userId = req.user!.id;
   const { familyId } = res.locals.validated!.params as { familyId: string };
   await revokeUserSession(userId, familyId, getSessionMeta(req));
+  res.status(200).json({ ok: true });
+}
+
+export async function verifyEmailController(req: Request, res: Response): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  await verifyEmailToken(req.body.token, getSessionMeta(req));
+  res.status(200).json({ ok: true });
+}
+
+export async function resendVerificationController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  await resendVerificationEmail({
+    userId: req.user?.id,
+    email: req.body?.email,
+  });
+  res.status(202).json({
+    message:
+      "If the account exists and is unverified, a verification email has been sent.",
+  });
+}
+
+export async function forgotPasswordController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  await requestPasswordReset(req.body.email, getSessionMeta(req));
+  res.status(202).json({
+    message:
+      "If an account exists for that email, a password reset link has been sent.",
+  });
+}
+
+export async function resetPasswordController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  await resetPasswordWithToken(req.body, getSessionMeta(req));
+  clearRefreshCookie(res);
   res.status(200).json({ ok: true });
 }

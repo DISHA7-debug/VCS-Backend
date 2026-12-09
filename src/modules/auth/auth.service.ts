@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
+import { ActionTokenModel } from "../../db/models/ActionToken";
 import { UserModel, type UserDocument } from "../../db/models/User";
 import { RefreshTokenModel } from "../../db/models/RefreshToken";
+import { getMailSender } from "../../services/mail/MailSender";
 import { ApiError } from "../../utils/apiError";
 import { truncateIp } from "../../utils/ip";
 import { recordAuditLog } from "../audit/audit.service";
@@ -140,6 +142,12 @@ export async function registerUser(
     target: String(user._id),
     ip: meta.ip,
     userAgent: meta.userAgent,
+  });
+
+  await sendVerificationEmailForUser({
+    userId: String(user._id),
+    email: user.email,
+    username: user.username,
   });
 
   return {
@@ -433,5 +441,179 @@ export async function revokeUserSession(
     target: familyId,
     ip: meta.ip,
     userAgent: meta.userAgent,
+  });
+}
+
+const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+
+function getAppUrl(): string {
+  return (process.env.APP_URL || "http://localhost:5173").replace(/\/+$/, "");
+}
+
+async function issueSingleUseActionToken(
+  userId: string,
+  type: "verify_email" | "reset_password",
+  ttlMs: number
+): Promise<string> {
+  await ActionTokenModel.updateMany(
+    { user: userId, type, usedAt: null },
+    { $set: { usedAt: new Date() } }
+  );
+
+  const rawToken = generateOpaqueToken();
+  const tokenHash = hashOpaqueToken(rawToken);
+  await ActionTokenModel.create({
+    user: userId,
+    type,
+    tokenHash,
+    expiresAt: new Date(Date.now() + ttlMs),
+    usedAt: null,
+  });
+
+  return rawToken;
+}
+
+async function consumeActionToken(
+  rawToken: string,
+  type: "verify_email" | "reset_password"
+) {
+  const tokenHash = hashOpaqueToken(rawToken);
+  const now = new Date();
+  const claimed = await ActionTokenModel.findOneAndUpdate(
+    {
+      tokenHash,
+      type,
+      usedAt: null,
+      expiresAt: { $gt: now },
+    },
+    { $set: { usedAt: now } }
+  );
+
+  if (!claimed) {
+    throw ApiError.badRequest(
+      "INVALID_ACTION_TOKEN",
+      type === "verify_email"
+        ? "Invalid or expired verification token"
+        : "Invalid or expired reset token"
+    );
+  }
+  return claimed;
+}
+
+export async function sendVerificationEmailForUser(params: {
+  userId: string;
+  email: string;
+  username: string;
+}): Promise<void> {
+  const rawToken = await issueSingleUseActionToken(
+    params.userId,
+    "verify_email",
+    EMAIL_VERIFY_TTL_MS
+  );
+  const link = `${getAppUrl()}/verify-email?token=${encodeURIComponent(rawToken)}`;
+
+  await getMailSender().send({
+    to: params.email,
+    subject: "Verify your RepoSphere email address",
+    text: `Hi ${params.username},\n\nVerify your email address by visiting:\n${link}\n\nThis link expires in 24 hours.`,
+  });
+}
+
+export async function verifyEmailToken(
+  rawToken: string,
+  meta: SessionMeta = {}
+): Promise<void> {
+  const claimed = await consumeActionToken(rawToken, "verify_email");
+  await UserModel.findByIdAndUpdate(claimed.user, {
+    $set: { emailVerified: true },
+  });
+
+  await recordAuditLog({
+    actor: String(claimed.user),
+    action: "auth.email_verified",
+    target: String(claimed.user),
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+}
+
+export async function resendVerificationEmail(params: {
+  userId?: string;
+  email?: string;
+}): Promise<void> {
+  const user = params.userId
+    ? await UserModel.findById(params.userId)
+    : params.email
+      ? await UserModel.findOne({ email: params.email.trim().toLowerCase() })
+      : null;
+
+  if (!user || user.emailVerified) {
+    return;
+  }
+
+  await sendVerificationEmailForUser({
+    userId: String(user._id),
+    email: user.email,
+    username: user.username,
+  });
+}
+
+export async function requestPasswordReset(
+  email: string,
+  meta: SessionMeta = {}
+): Promise<void> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await UserModel.findOne({ email: normalizedEmail });
+  if (!user) {
+    return;
+  }
+
+  const rawToken = await issueSingleUseActionToken(
+    String(user._id),
+    "reset_password",
+    PASSWORD_RESET_TTL_MS
+  );
+  const link = `${getAppUrl()}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+  await getMailSender().send({
+    to: user.email,
+    subject: "Reset your RepoSphere password",
+    text: `Reset your password by visiting:\n${link}\n\nThis link expires in 30 minutes and can only be used once.`,
+  });
+
+  await recordAuditLog({
+    actor: String(user._id),
+    action: "auth.password_reset.requested",
+    target: String(user._id),
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+}
+
+export async function resetPasswordWithToken(
+  input: { token: string; password: string },
+  meta: SessionMeta = {}
+): Promise<void> {
+  validatePasswordStrength(input.password);
+  const claimed = await consumeActionToken(input.token, "reset_password");
+
+  const passwordHash = await hashPassword(input.password);
+  const user = await UserModel.findByIdAndUpdate(
+    claimed.user,
+    { $set: { passwordHash } },
+    { returnDocument: "after" }
+  );
+
+  if (!user) {
+    throw ApiError.notFound("User not found", "NOT_FOUND");
+  }
+
+  await revokeAllUserSessions(String(user._id), "auth.password_reset", meta);
+
+  await getMailSender().send({
+    to: user.email,
+    subject: "Your RepoSphere password changed",
+    text: `Hi ${user.username},\n\nYour RepoSphere password was just changed. All active sessions have been signed out. If this wasn't you, contact support immediately.`,
   });
 }

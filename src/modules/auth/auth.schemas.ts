@@ -39,3 +39,40 @@ export const sessionParamsSchema = {
   }),
   query: emptyQuerySchema,
 };
+
+export const verifyEmailSchema = {
+  body: z
+    .object({
+      token: z.string().trim().min(16).max(256),
+    })
+    .strict(),
+  query: emptyQuerySchema,
+};
+
+export const resendVerificationSchema = {
+  body: z
+    .object({
+      email: z.string().trim().toLowerCase().email().optional(),
+    })
+    .strict(),
+  query: emptyQuerySchema,
+};
+
+export const forgotPasswordSchema = {
+  body: z
+    .object({
+      email: z.string().trim().toLowerCase().email(),
+    })
+    .strict(),
+  query: emptyQuerySchema,
+};
+
+export const resetPasswordSchema = {
+  body: z
+    .object({
+      token: z.string().trim().min(16).max(256),
+      password: z.string().min(10).max(128),
+    })
+    .strict(),
+  query: emptyQuerySchema,
+};
