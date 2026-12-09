@@ -32,7 +32,7 @@ async function startTestContext(dbSuffix = "default") {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const text = await res.text();
-    let json = null;
+    let json;
     try {
       json = JSON.parse(text);
     } catch {
