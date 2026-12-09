@@ -1,5 +1,6 @@
 import type { Types } from "mongoose";
 import { LIMITS } from "../../config/constants";
+import { isVerifiedEmailRequiredForPublicRepos } from "../../config/env";
 import { IssueModel } from "../../db/models/Issue";
 import {
   RepositoryModel,
@@ -109,6 +110,21 @@ function isMongoDuplicateKey(err: unknown): boolean {
   );
 }
 
+async function assertUserMayPublishPublicRepo(userId: string): Promise<void> {
+  if (!isVerifiedEmailRequiredForPublicRepos()) {
+    return;
+  }
+  const user = await UserModel.findById(userId)
+    .select("emailVerified")
+    .lean<{ emailVerified?: boolean } | null>();
+  if (!user?.emailVerified) {
+    throw ApiError.forbidden(
+      "Please verify your email address before creating or publishing a public repository",
+      "EMAIL_NOT_VERIFIED"
+    );
+  }
+}
+
 export async function createRepository(params: {
   ownerId: string;
   name: string;
@@ -118,13 +134,18 @@ export async function createRepository(params: {
   topics?: string[];
   meta?: SessionMeta;
 }): Promise<SafeRepoDto> {
+  const visibility = params.visibility ?? "public";
+  if (visibility === "public") {
+    await assertUserMayPublishPublicRepo(params.ownerId);
+  }
+
   try {
     const repo = await RepositoryModel.create({
       owner: params.ownerId,
       name: params.name,
       nameLower: params.name.trim().toLowerCase(),
       description: params.description ?? "",
-      visibility: params.visibility ?? "public",
+      visibility,
       defaultBranch: params.defaultBranch ?? "main",
       topics: params.topics ?? [],
     });
@@ -255,6 +276,9 @@ export async function updateRepositorySettings(
     setFields.description = updates.description;
   }
   if (updates.visibility !== undefined) {
+    if (updates.visibility === "public" && repo.visibility !== "public") {
+      await assertUserMayPublishPublicRepo(actorId);
+    }
     setFields.visibility = updates.visibility;
   }
   if (updates.defaultBranch !== undefined) {

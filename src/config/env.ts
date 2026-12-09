@@ -46,9 +46,25 @@ export const envSchema = z.object({
 
   APP_URL: z.string().url().default("http://localhost:5173"),
   API_URL: z.string().url().default("http://localhost:3002"),
+
+  REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS: z.preprocess(
+    (val) => {
+      if (val === "true" || val === true) return true;
+      if (val === "false" || val === false) return false;
+      return undefined;
+    },
+    z.boolean().default(true)
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;
+
+export function isVerifiedEmailRequiredForPublicRepos(): boolean {
+  const raw = process.env.REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS;
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  return (process.env.NODE_ENV || "development") !== "test";
+}
 
 /**
  * Validates environment variables using zod without leaking secret values.
