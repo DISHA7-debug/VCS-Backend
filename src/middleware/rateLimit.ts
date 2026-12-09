@@ -33,13 +33,44 @@ function createTieredLimiter({
   });
 }
 
+function createAccountLoginLimiter(enabled = process.env.NODE_ENV !== "test"): RequestHandler {
+  if (!enabled) {
+    return (_req, _res, next) => next();
+  }
+
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    validate: { keyGeneratorIpFallback: false },
+    keyGenerator: (req: Request) => {
+      const rawEmail = typeof req.body?.email === "string" ? req.body.email : "";
+      const normalized = rawEmail.trim().toLowerCase();
+      return normalized || "anonymous";
+    },
+    handler: (req: Request, res: Response) => {
+      res.status(429).json({
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many login attempts for this account, please try again later",
+          requestId: req.requestId || "unknown",
+        },
+      });
+    },
+  });
+}
+
 export function createRateLimiters(enabled = process.env.NODE_ENV !== "test") {
   return {
     strict: createTieredLimiter({ windowMs: 15 * 60 * 1000, max: 10, enabled }),
+    accountLogin: createAccountLoginLimiter(enabled),
     medium: createTieredLimiter({ windowMs: 15 * 60 * 1000, max: 30, enabled }),
     standard: createTieredLimiter({ windowMs: 60 * 1000, max: 120, enabled }),
   };
 }
+
+export type RateLimiters = ReturnType<typeof createRateLimiters>;
 
 export const rateLimiters = createRateLimiters();
 export { createTieredLimiter };

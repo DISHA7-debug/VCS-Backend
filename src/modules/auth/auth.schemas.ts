@@ -32,3 +32,10 @@ export const loginSchema = {
 export const emptyAuthSchema = {
   query: emptyQuerySchema,
 };
+
+export const sessionParamsSchema = {
+  params: z.object({
+    familyId: z.string().uuid("Invalid session family id"),
+  }),
+  query: emptyQuerySchema,
+};
