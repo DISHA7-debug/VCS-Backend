@@ -27,6 +27,12 @@ export interface PresignedGetOptions {
   responseContentType?: string;
 }
 
+export interface StorageObjectSummary {
+  key: string;
+  sizeBytes: number;
+  lastModified?: Date;
+}
+
 export interface StorageProvider {
   put(
     key: string,
@@ -37,6 +43,7 @@ export interface StorageProvider {
   head(key: string): Promise<StorageObjectHead | null>;
   delete(key: string): Promise<void>;
   listKeys(prefix: string): Promise<string[]>;
+  listObjects(prefix: string): Promise<StorageObjectSummary[]>;
   deletePrefix(prefix: string): Promise<number>;
   getPresignedPutUrl(key: string, options?: PresignedPutOptions): Promise<string>;
   getPresignedGetUrl(key: string, options?: PresignedGetOptions): Promise<string>;
@@ -64,6 +71,13 @@ export function assertValidRepoObjectsPrefix(prefix: string): string {
     );
   }
   return prefix;
+}
+
+export function assertValidListPrefix(prefix: string): string {
+  if (prefix === "repos/") {
+    return prefix;
+  }
+  return assertValidRepoObjectsPrefix(prefix);
 }
 
 /**

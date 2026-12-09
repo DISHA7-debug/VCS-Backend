@@ -15,6 +15,7 @@ export {
   type PresignedGetOptions,
   type PresignedPutOptions,
   type StorageObjectHead,
+  type StorageObjectSummary,
   type StorageProvider,
 } from "./StorageProvider";
 export {
