@@ -5,11 +5,16 @@ import path from "node:path";
 
 describe("Task 1.2: CLI extracted to cli/ package", () => {
   it("API entrypoint no longer imports yargs", () => {
-    const rootIndex = fs.readFileSync(
-      path.resolve(process.cwd(), "index.js"),
+    const serverSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/server.ts"),
       "utf8"
     );
-    expect(rootIndex).not.toContain("yargs");
+    const appSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app.ts"),
+      "utf8"
+    );
+    expect(serverSrc).not.toContain("yargs");
+    expect(appSrc).not.toContain("yargs");
   });
 
   it("cli/index.js --help lists all legacy commands", () => {

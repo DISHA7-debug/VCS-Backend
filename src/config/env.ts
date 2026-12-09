@@ -1,17 +1,17 @@
-const { z } = require("zod");
+import { z } from "zod";
 
-const emptyToUndefined = (val) =>
+const emptyToUndefined = (val: unknown): unknown =>
   typeof val === "string" && val.trim() === "" ? undefined : val;
 
 const optionalString = () => z.preprocess(emptyToUndefined, z.string().min(1).optional());
 const optionalUrl = () => z.preprocess(emptyToUndefined, z.string().url().optional());
 
-const envSchema = z.object({
+export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3002),
 
   MONGODB_URI: z
-    .string({ required_error: "MONGODB_URI is required" })
+    .string({ error: "MONGODB_URI is required" })
     .min(1, "MONGODB_URI is required")
     .refine(
       (v) => v.startsWith("mongodb://") || v.startsWith("mongodb+srv://"),
@@ -19,10 +19,10 @@ const envSchema = z.object({
     ),
 
   JWT_ACCESS_SECRET: z
-    .string({ required_error: "JWT_ACCESS_SECRET is required" })
+    .string({ error: "JWT_ACCESS_SECRET is required" })
     .min(32, "JWT_ACCESS_SECRET must be at least 32 characters"),
   REFRESH_TOKEN_PEPPER: z
-    .string({ required_error: "REFRESH_TOKEN_PEPPER is required" })
+    .string({ error: "REFRESH_TOKEN_PEPPER is required" })
     .min(32, "REFRESH_TOKEN_PEPPER must be at least 32 characters"),
   ACCESS_TOKEN_TTL: z.string().min(1).default("15m"),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
@@ -30,8 +30,8 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().min(1).default("http://localhost:5173"),
   COOKIE_DOMAIN: optionalString(),
 
-  S3_BUCKET: z.string({ required_error: "S3_BUCKET is required" }).min(1, "S3_BUCKET is required"),
-  S3_REGION: z.string({ required_error: "S3_REGION is required" }).min(1, "S3_REGION is required"),
+  S3_BUCKET: z.string({ error: "S3_BUCKET is required" }).min(1, "S3_BUCKET is required"),
+  S3_REGION: z.string({ error: "S3_REGION is required" }).min(1, "S3_REGION is required"),
   S3_ENDPOINT: optionalUrl(),
   AWS_ACCESS_KEY_ID: optionalString(),
   AWS_SECRET_ACCESS_KEY: optionalString(),
@@ -48,11 +48,13 @@ const envSchema = z.object({
   API_URL: z.string().url().default("http://localhost:3002"),
 });
 
+export type Env = z.infer<typeof envSchema>;
+
 /**
  * Validates environment variables using zod without leaking secret values.
  * Throws an Error with field-level details if validation fails.
  */
-function parseEnv(rawEnv = process.env) {
+export function parseEnv(rawEnv: Record<string, string | undefined> = process.env): Env {
   const result = envSchema.safeParse(rawEnv);
   if (!result.success) {
     const issues = result.error.issues
@@ -63,13 +65,15 @@ function parseEnv(rawEnv = process.env) {
   return result.data;
 }
 
-let cachedEnv = null;
+let cachedEnv: Env | null = null;
 
-function getEnv() {
+export function getEnv(): Env {
   if (!cachedEnv) {
     cachedEnv = parseEnv(process.env);
   }
   return cachedEnv;
 }
 
-module.exports = { envSchema, parseEnv, getEnv };
+export function resetEnvCache(): void {
+  cachedEnv = null;
+}

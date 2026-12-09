@@ -20,9 +20,6 @@
   },
   "include": [
     "src/**/*",
-    "index.js",
-    "app.js",
-    "config/**/*",
     "controllers/**/*",
     "middleware/**/*",
     "models/**/*",

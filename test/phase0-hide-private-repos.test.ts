@@ -1,18 +1,22 @@
-const { describe, it, before, after, beforeEach } = require("node:test");
-const assert = require("node:assert/strict");
-const { startTestContext } = require("./helpers/testServer");
+import { describe, it, beforeAll, afterAll, beforeEach } from "vitest";
+import assert from "node:assert/strict";
+import { startTestContext, type TestContext } from "./helpers/testServer";
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const User = require("../models/userModel");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const Repository = require("../models/repoModel");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const Issue = require("../models/issueModel");
 
 describe("Phase 0.2: private repository visibility filtering (optionalAuth + 404)", () => {
-  let ctx;
+  let ctx: TestContext;
 
-  before(async () => {
+  beforeAll(async () => {
     ctx = await startTestContext("p0_2");
   });
 
-  after(async () => {
+  afterAll(async () => {
     await ctx.cleanup();
   });
 
@@ -40,9 +44,11 @@ describe("Phase 0.2: private repository visibility filtering (optionalAuth + 404
       },
     });
 
-    const aliceId = aliceSignup.body.userId;
-    const aliceToken = aliceSignup.body.token;
-    const bobToken = bobSignup.body.token;
+    const { userId: aliceId, token: aliceToken } = aliceSignup.body as {
+      userId: string;
+      token: string;
+    };
+    const { token: bobToken } = bobSignup.body as { token: string };
 
     const pubRepo = await ctx.request("POST", "/repo/create", {
       token: aliceToken,
@@ -55,57 +61,58 @@ describe("Phase 0.2: private repository visibility filtering (optionalAuth + 404
 
     assert.equal(pubRepo.status, 201);
     assert.equal(privRepo.status, 201);
-    const privId = privRepo.body.repositoryID;
+    const privId = (privRepo.body as { repositoryID: string }).repositoryID;
 
-    // Anonymous GET /repo/all sees only public repo
     const anonAll = await ctx.request("GET", "/repo/all");
     assert.equal(anonAll.status, 200);
     assert.deepEqual(
-      anonAll.body.map((r) => r.name),
+      (anonAll.body as Array<{ name: string }>).map((r) => r.name),
       ["alice-public"]
     );
 
-    // Non-owner Bob GET /repo/all sees only public repo
     const bobAll = await ctx.request("GET", "/repo/all", { token: bobToken });
     assert.equal(bobAll.status, 200);
     assert.deepEqual(
-      bobAll.body.map((r) => r.name),
+      (bobAll.body as Array<{ name: string }>).map((r) => r.name),
       ["alice-public"]
     );
 
-    // Owner Alice GET /repo/all sees both
     const aliceAll = await ctx.request("GET", "/repo/all", { token: aliceToken });
     assert.equal(aliceAll.status, 200);
-    assert.equal(aliceAll.body.length, 2);
+    assert.equal((aliceAll.body as unknown[]).length, 2);
 
-    // Anonymous & Bob get 404 on private repo by ID and by name
-    const anonById = await ctx.request("GET", `/repo/${privId}`);
-    assert.equal(anonById.status, 404);
-    const bobById = await ctx.request("GET", `/repo/${privId}`, {
-      token: bobToken,
-    });
-    assert.equal(bobById.status, 404);
-    const anonByName = await ctx.request("GET", "/repo/name/alice-secret");
-    assert.equal(anonByName.status, 404);
-    const bobByName = await ctx.request("GET", "/repo/name/alice-secret", {
-      token: bobToken,
-    });
-    assert.equal(bobByName.status, 404);
+    assert.equal((await ctx.request("GET", `/repo/${privId}`)).status, 404);
+    assert.equal(
+      (await ctx.request("GET", `/repo/${privId}`, { token: bobToken })).status,
+      404
+    );
+    assert.equal(
+      (await ctx.request("GET", "/repo/name/alice-secret")).status,
+      404
+    );
+    assert.equal(
+      (
+        await ctx.request("GET", "/repo/name/alice-secret", {
+          token: bobToken,
+        })
+      ).status,
+      404
+    );
 
-    // Owner Alice gets 200 on her private repo
     const aliceById = await ctx.request("GET", `/repo/${privId}`, {
       token: aliceToken,
     });
     assert.equal(aliceById.status, 200);
-    assert.equal(aliceById.body[0].name, "alice-secret");
+    assert.equal((aliceById.body as Array<{ name: string }>)[0]?.name, "alice-secret");
 
-    // /repo/user/:userID hides private repos from Bob but shows them to Alice
     const bobUserRepos = await ctx.request("GET", `/repo/user/${aliceId}`, {
       token: bobToken,
     });
     assert.equal(bobUserRepos.status, 200);
     assert.deepEqual(
-      bobUserRepos.body.repositories.map((r) => r.name),
+      (bobUserRepos.body as { repositories: Array<{ name: string }> }).repositories.map(
+        (r) => r.name
+      ),
       ["alice-public"]
     );
 
@@ -113,7 +120,10 @@ describe("Phase 0.2: private repository visibility filtering (optionalAuth + 404
       token: aliceToken,
     });
     assert.equal(aliceUserRepos.status, 200);
-    assert.equal(aliceUserRepos.body.repositories.length, 2);
+    assert.equal(
+      (aliceUserRepos.body as { repositories: unknown[] }).repositories.length,
+      2
+    );
   });
 
   it("hides issues in private repositories from anonymous and non-owners", async () => {
@@ -132,10 +142,13 @@ describe("Phase 0.2: private repository visibility filtering (optionalAuth + 404
       },
     });
 
+    const aliceBody = aliceSignup.body as { userId: string; token: string };
+    const bobBody = bobSignup.body as { token: string };
+
     const privRepo = await Repository.create({
       name: "secret-repo",
       visibility: false,
-      owner: aliceSignup.body.userId,
+      owner: aliceBody.userId,
     });
     const privIssue = await Issue.create({
       title: "Secret bug",
@@ -145,17 +158,17 @@ describe("Phase 0.2: private repository visibility filtering (optionalAuth + 404
 
     const anonIssues = await ctx.request("GET", "/issue/all");
     assert.equal(anonIssues.status, 200);
-    assert.equal(anonIssues.body.length, 0);
+    assert.equal((anonIssues.body as unknown[]).length, 0);
 
     const bobIssue = await ctx.request("GET", `/issue/${privIssue._id}`, {
-      token: bobSignup.body.token,
+      token: bobBody.token,
     });
     assert.equal(bobIssue.status, 404);
 
     const aliceIssue = await ctx.request("GET", `/issue/${privIssue._id}`, {
-      token: aliceSignup.body.token,
+      token: aliceBody.token,
     });
     assert.equal(aliceIssue.status, 200);
-    assert.equal(aliceIssue.body.title, "Secret bug");
+    assert.equal((aliceIssue.body as { title: string }).title, "Secret bug");
   });
 });
