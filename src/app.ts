@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import { LIMITS } from "./config/constants";
 import { logger } from "./config/logger";
@@ -7,6 +8,7 @@ import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { mongoSanitizeMiddleware } from "./middleware/mongoSanitize";
 import { createCorsMiddleware, createHelmetMiddleware } from "./middleware/security";
 import { createRateLimiters } from "./middleware/rateLimit";
+import authRouter from "./modules/auth/auth.routes";
 import mainRouter from "../routes/main.router";
 
 export interface CreateAppOptions {
@@ -32,6 +34,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   );
 
   app.use(createCorsMiddleware(options.corsOrigins));
+  app.use(cookieParser());
   app.use(express.json({ limit: LIMITS.JSON_BODY_MAX }));
   app.use(mongoSanitizeMiddleware);
   app.use(limiters.standard);
@@ -48,6 +51,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.registerTestRoutes(app);
   }
 
+  app.use("/api/v1/auth", authRouter);
   app.use("/", mainRouter);
 
   app.use(notFoundHandler);

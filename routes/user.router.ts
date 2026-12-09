@@ -9,8 +9,7 @@ import {
   emptyQuerySchema,
 } from "../src/schemas/legacy.schemas";
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const userController = require("../controllers/userController");
+import * as userController from "../controllers/userController";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { requireAuth } = require("../middleware/authMiddleware");
 

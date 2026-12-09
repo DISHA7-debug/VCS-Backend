@@ -21,7 +21,9 @@ export interface TestContext {
 
 export async function startTestContext(dbSuffix = "default"): Promise<TestContext> {
   process.env.JWT_ACCESS_SECRET =
-    process.env.JWT_ACCESS_SECRET || "0123456789abcdef0123456789abcdef";
+    process.env.JWT_ACCESS_SECRET || "x".repeat(32);
+  process.env.REFRESH_TOKEN_PEPPER =
+    process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
 
   const uri = `${TEST_MONGO_URI}_${dbSuffix}`;
   await mongoose.connect(uri);
