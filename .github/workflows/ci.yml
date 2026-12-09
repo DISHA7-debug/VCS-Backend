@@ -43,13 +43,38 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Start MinIO container for S3 integration tests
+        run: |
+          docker run -d --name ci-minio -p 127.0.0.1:9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+            pgsty/minio:latest@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372 \
+            server /data
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:9000/minio/health/live; then
+              echo "MinIO is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs ci-minio
+          exit 1
+
       - name: Test
         env:
           NODE_ENV: test
           TEST_MONGODB_URI: mongodb://127.0.0.1:27017/reposphere_test
           JWT_ACCESS_SECRET: test-jwt-access-secret-minimum-32-chars
           REFRESH_TOKEN_PEPPER: test-refresh-pepper-minimum-32-chars
+          S3_BUCKET: reposphere-local
+          S3_REGION: us-east-1
+          S3_ENDPOINT: http://127.0.0.1:9000
+          AWS_ACCESS_KEY_ID: minioadmin
+          AWS_SECRET_ACCESS_KEY: minioadmin
         run: npm test
+
+      - name: Stop MinIO container
+        if: always()
+        run: docker rm -f ci-minio || true
 
       - name: Build
         run: npm run build
