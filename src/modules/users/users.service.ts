@@ -1,6 +1,9 @@
 import { LIMITS } from "../../config/constants";
 import { UserModel, type UserDocument } from "../../db/models/User";
-import { type PolicyUser } from "../../policies/repoPolicy";
+import {
+  hasPatScope,
+  type AuthenticatedUser,
+} from "../../middleware/authenticate";
 import { ApiError } from "../../utils/apiError";
 import { toSafeUserDto, type SafeUserDto } from "../auth/auth.service";
 import { listRepositories, type SafeRepoDto } from "../repos/repos.service";
@@ -59,7 +62,7 @@ export async function getPublicUserByUsername(
 
 export async function listUserVisibleRepos(params: {
   username: string;
-  viewer: PolicyUser | null | undefined;
+  viewer: AuthenticatedUser | null | undefined;
   cursor?: string;
   limit?: number;
 }): Promise<{ items: SafeRepoDto[]; nextCursor: string | null }> {
@@ -75,16 +78,18 @@ export async function listUserVisibleRepos(params: {
   }
 
   const targetId = String(targetUser._id);
-  const isOwner = Boolean(params.viewer && params.viewer.id === targetId);
+  const canReadPrivate =
+    Boolean(params.viewer) && hasPatScope(params.viewer ?? undefined, "repo:read");
+  const isOwner = canReadPrivate && params.viewer!.id === targetId;
 
   const filter: Record<string, unknown> = isOwner
     ? { owner: targetId }
-    : params.viewer
+    : canReadPrivate
       ? {
           owner: targetId,
           $or: [
             { visibility: "public" },
-            { "collaborators.user": params.viewer.id },
+            { "collaborators.user": params.viewer!.id },
           ],
         }
       : { owner: targetId, visibility: "public" };

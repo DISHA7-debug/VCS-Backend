@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate } from "../../middleware/authenticate";
+import { authenticate, requireScopes } from "../../middleware/authenticate";
 import { authorize } from "../../middleware/authorize";
 import { validate } from "../../middleware/validate";
 import { asyncHandler } from "../../utils/asyncHandler";
@@ -34,6 +34,7 @@ export function createReposRouter(): Router {
   router.post(
     "/",
     authenticate(),
+    requireScopes("repo:write"),
     validate(createV1RepoSchema),
     asyncHandler(createV1RepoController)
   );

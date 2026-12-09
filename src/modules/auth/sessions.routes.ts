@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate } from "../../middleware/authenticate";
+import { authenticate, requireJwtOnly } from "../../middleware/authenticate";
 import { validate } from "../../middleware/validate";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { emptyAuthSchema, sessionParamsSchema } from "./auth.schemas";
@@ -14,12 +14,14 @@ export function createSessionsRouter(): Router {
   router.get(
     "/sessions",
     authenticate(),
+    requireJwtOnly(),
     validate(emptyAuthSchema),
     asyncHandler(listSessionsController)
   );
   router.delete(
     "/sessions/:familyId",
     authenticate(),
+    requireJwtOnly(),
     validate(sessionParamsSchema),
     asyncHandler(revokeSessionController)
   );
