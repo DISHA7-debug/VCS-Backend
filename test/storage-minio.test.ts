@@ -1,0 +1,106 @@
+import crypto from "node:crypto";
+import { describe, it, expect, beforeAll } from "vitest";
+import {
+  CreateBucketCommand,
+  HeadBucketCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
+import {
+  S3StorageProvider,
+  buildBlobObjectKey,
+} from "../src/services/storage";
+
+const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
+const MINIO_REGION = process.env.S3_REGION || "us-east-1";
+const MINIO_BUCKET = process.env.S3_BUCKET || "reposphere-local";
+const MINIO_ACCESS_KEY = process.env.AWS_ACCESS_KEY_ID || "minioadmin";
+const MINIO_SECRET_KEY = process.env.AWS_SECRET_ACCESS_KEY || "minioadmin";
+
+describe("Task 1.10 (Integration): S3StorageProvider against MinIO", () => {
+  const provider = new S3StorageProvider({
+    bucket: MINIO_BUCKET,
+    region: MINIO_REGION,
+    endpoint: MINIO_ENDPOINT,
+    accessKeyId: MINIO_ACCESS_KEY,
+    secretAccessKey: MINIO_SECRET_KEY,
+  });
+
+  beforeAll(async () => {
+    const adminClient = new S3Client({
+      region: MINIO_REGION,
+      endpoint: MINIO_ENDPOINT,
+      forcePathStyle: true,
+      credentials: {
+        accessKeyId: MINIO_ACCESS_KEY,
+        secretAccessKey: MINIO_SECRET_KEY,
+      },
+    });
+
+    try {
+      await adminClient.send(new HeadBucketCommand({ Bucket: MINIO_BUCKET }));
+    } catch {
+      await adminClient.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
+    }
+  });
+
+  it("uploads via presigned PUT, heads metadata, downloads via presigned GET, and deletes cleanly", async () => {
+    const payload = Buffer.from(
+      `RepoSphere MinIO integration payload ${crypto.randomUUID()}`
+    );
+    const hash = crypto.createHash("sha256").update(payload).digest("hex");
+    const repoId = "650000000000000000000099";
+    const key = buildBlobObjectKey(repoId, hash);
+
+    expect(key).toBe(`repos/${repoId}/objects/${hash}`);
+
+    // Confirm initially absent
+    expect(await provider.head(key)).toBeNull();
+
+    // Presigned PUT with default <= 600s expiry
+    const putUrl = await provider.getPresignedPutUrl(key, {
+      contentType: "application/octet-stream",
+    });
+    const parsedPut = new URL(putUrl);
+    expect(parsedPut.pathname).toBe(`/${MINIO_BUCKET}/repos/${repoId}/objects/${hash}`);
+    expect(Number(parsedPut.searchParams.get("X-Amz-Expires"))).toBeLessThanOrEqual(600);
+    expect(Number(parsedPut.searchParams.get("X-Amz-Expires"))).toBe(600);
+
+    const putRes = await fetch(putUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: payload,
+    });
+    expect(putRes.ok).toBe(true);
+
+    const headMeta = await provider.head(key);
+    expect(headMeta).not.toBeNull();
+    expect(headMeta?.sizeBytes).toBe(payload.byteLength);
+
+    // Presigned GET with custom <= 600s expiry
+    const getUrl = await provider.getPresignedGetUrl(key, { expiresInSeconds: 300 });
+    const parsedGet = new URL(getUrl);
+    expect(Number(parsedGet.searchParams.get("X-Amz-Expires"))).toBe(300);
+
+    const getRes = await fetch(getUrl);
+    expect(getRes.ok).toBe(true);
+    const downloaded = Buffer.from(await getRes.arrayBuffer());
+    expect(downloaded.equals(payload)).toBe(true);
+
+    // Delete & verify gone
+    await provider.delete(key);
+    expect(await provider.head(key)).toBeNull();
+  });
+
+  it("supports direct put, head, and delete operations", async () => {
+    const payload = Buffer.from("direct-put-blob-bytes");
+    const hash = crypto.createHash("sha256").update(payload).digest("hex");
+    const key = buildBlobObjectKey("6500000000000000000000ab", hash);
+
+    await provider.put(key, payload, "text/plain");
+    const headRes = await provider.head(key);
+    expect(headRes?.sizeBytes).toBe(payload.byteLength);
+
+    await provider.delete(key);
+    expect(await provider.head(key)).toBeNull();
+  });
+});

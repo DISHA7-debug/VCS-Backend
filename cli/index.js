@@ -12,6 +12,10 @@ const { revertRepo } = require("./controllers/revert");
 
 dotenv.config({ quiet: true });
 
+console.error(
+  "[DEPRECATED] Legacy CLI uses EOL aws-sdk v2 and is unshipped; it will be rewritten in Phase 2.5 with presigned HTTP transfers."
+);
+
 yargs(hideBin(process.argv))
   .command("init", "Initialise a new repository", {}, initRepo)
   .command(
