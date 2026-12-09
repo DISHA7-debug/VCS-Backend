@@ -327,8 +327,8 @@ export async function upsertCollaborator(params: {
 
   if (String(targetUser._id) === extractObjectId(params.repo.owner)) {
     throw ApiError.badRequest(
-      "Repository owner cannot be added as a collaborator",
-      "INVALID_COLLABORATOR"
+      "INVALID_COLLABORATOR",
+      "Repository owner cannot be added as a collaborator"
     );
   }
 
