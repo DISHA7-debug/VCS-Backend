@@ -697,34 +697,64 @@ export async function cmdPush(opts: {
     return;
   }
 
-  const init = await apiPushInit({
-    remote,
-    token: creds.token,
-    branch: branchName,
-    expectedOldHead,
-    newHead: localHead,
-    commits: commitsToPush,
-  });
+  try {
+    const init = await apiPushInit({
+      remote,
+      token: creds.token,
+      branch: branchName,
+      expectedOldHead,
+      newHead: localHead,
+      commits: commitsToPush,
+    });
 
-  if (init.missingBlobs.length > 0) {
-    await uploadBlobsInParallel(init.missingBlobs, (hash) =>
-      readBlobBufferVerified(repoRoot, hash)
+    if (init.missingBlobs.length > 0) {
+      await uploadBlobsInParallel(init.missingBlobs, (hash) =>
+        readBlobBufferVerified(repoRoot, hash)
+      );
+    }
+
+    const finalized = await apiPushFinalize({
+      remote,
+      token: creds.token,
+      pushId: init.pushId,
+      branch: branchName,
+      expectedOldHead,
+      newHead: localHead,
+      commits: commitsToPush,
+    });
+
+    console.log(
+      `Pushed ${finalized.commitsCount} commit(s) to ${remote.owner}/${remote.name}#${finalized.branch} (${finalized.head.slice(0, 12)}, +${finalized.addedBytes} bytes)`
     );
+  } catch (err) {
+    if ((err as { code?: string }).code === "NON_FAST_FORWARD") {
+      throw new CliError(
+        "NON_FAST_FORWARD",
+        `Push rejected (non-fast-forward). Run 'reposphere pull' first, then push again.`
+      );
+    }
+    throw err;
   }
+}
 
-  const finalized = await apiPushFinalize({
-    remote,
-    token: creds.token,
-    pushId: init.pushId,
-    branch: branchName,
-    expectedOldHead,
-    newHead: localHead,
-    commits: commitsToPush,
-  });
-
-  console.log(
-    `Pushed ${finalized.commitsCount} commit(s) to ${remote.owner}/${remote.name}#${finalized.branch} (${finalized.head.slice(0, 12)}, +${finalized.addedBytes} bytes)`
-  );
+function isLocalCommitAncestor(
+  repoRoot: string,
+  descendantHash: string,
+  targetAncestorHash: string
+): boolean {
+  const visited = new Set<string>();
+  const stack = [descendantHash];
+  while (stack.length > 0) {
+    const h = stack.pop()!;
+    if (h === targetAncestorHash) return true;
+    if (visited.has(h)) continue;
+    visited.add(h);
+    const c = readCommit(repoRoot, h);
+    if (c) {
+      for (const p of c.parents) stack.push(p);
+    }
+  }
+  return false;
 }
 
 export async function cmdPull(opts: {
@@ -751,14 +781,21 @@ export async function cmdPull(opts: {
     return;
   }
 
+  if (localHead !== null && isLocalCommitAncestor(repoRoot, localHead, plan.head)) {
+    console.log(`Already up to date (${branchName} is ahead of remote)`);
+    return;
+  }
+
   // Enforce fast-forward: localHead (if present) must appear as a parent of the incoming chain
-  if (localHead !== null && plan.commits.length > 0) {
-    const firstParents = new Set(plan.commits[0]!.parents);
-    const localKnownInPlan = plan.commits.some((c) => c.parents.includes(localHead));
-    if (!firstParents.has(localHead) && !localKnownInPlan) {
+  if (localHead !== null) {
+    const localKnownInPlan =
+      plan.commits.length > 0 &&
+      (plan.commits[0]!.parents.includes(localHead) ||
+        plan.commits.some((c) => c.parents.includes(localHead)));
+    if (!localKnownInPlan) {
       throw new CliError(
         "NON_FAST_FORWARD",
-        "Local branch has diverged from remote; fast-forward pull aborted"
+        "Local and remote branches have diverged; fast-forward pull refused and local state left unchanged."
       );
     }
   }

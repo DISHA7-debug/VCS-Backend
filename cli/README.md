@@ -1,6 +1,8 @@
-# RepoSphere CLI (`reposphere`)
+# RepoSphere CLI (`@disha7-debug/reposphere`)
 
-Standalone TypeScript command-line client for RepoSphere with `@reposphere/core` bundled directly into `dist/cli.js` (zero external runtime dependencies).
+Standalone TypeScript command-line client for RepoSphere (provides the `reposphere` executable) with `@reposphere/core` bundled directly into `dist/cli.js` (zero external runtime dependencies).
+
+> Note: Unscoped `reposphere` was previously unpublished on npm (`Unpublished on 2024-02-06`), so we publish under `@disha7-debug/reposphere` with `"bin": { "reposphere": "dist/cli.js" }`.
 
 ## Usage
 
@@ -8,11 +10,11 @@ From the repository root:
 
 ```bash
 npm run build
-npm link -w reposphere
+npm link -w @disha7-debug/reposphere
 reposphere --help
 ```
 
-Or invoke directly via `node cli/dist/cli.js --help`.
+Or invoke directly via `node cli/dist/cli.js --help` (or `npx -p @disha7-debug/reposphere reposphere --help` once published).
 
 ## Authentication & Security
 

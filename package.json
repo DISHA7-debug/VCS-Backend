@@ -15,9 +15,9 @@
     "start": "node dist/src/server.js",
     "lint": "eslint .",
     "format:check": "prettier --check \"**/*.{js,ts,mjs,json,yml,yaml}\"",
-    "typecheck": "npm -w @reposphere/core run build && tsc --noEmit && npm -w @reposphere/core run typecheck && npm -w reposphere run typecheck",
-    "build": "npm -w @reposphere/core run build && npm -w reposphere run build && rm -rf dist && tsc",
-    "test": "npm -w @reposphere/core run build && npm -w reposphere run build && vitest run"
+    "typecheck": "npm -w @reposphere/core run build && tsc --noEmit && npm -w @reposphere/core run typecheck && npm -w @disha7-debug/reposphere run typecheck",
+    "build": "npm -w @reposphere/core run build && npm -w @disha7-debug/reposphere run build && rm -rf dist && tsc",
+    "test": "npm -w @reposphere/core run build && npm -w @disha7-debug/reposphere run build && vitest run"
   },
   "keywords": [],
   "author": "",

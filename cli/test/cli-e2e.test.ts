@@ -608,5 +608,60 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
     );
     const updatedTreeB = snapshotTreeBytes(repoB);
     expect(updatedTreeB).toEqual(updatedTreeA);
+
+    // 6. Diverged histories: repoA pushes C while repoB commits divergent D -> repoB pull refuses & push shows pull-first guidance
+    fs.writeFileSync(path.join(repoA, "remote-only.txt"), "remote change\n");
+    await execCli({ args: ["add", "remote-only.txt"], cwd: repoA, configDir });
+    await execCli({
+      args: [
+        "commit",
+        "-m",
+        "Remote branch commit",
+        "--author-name",
+        "Alice",
+        "--author-email",
+        "alice@example.com",
+      ],
+      cwd: repoA,
+      configDir,
+    });
+    expect((await execCli({ args: ["push"], cwd: repoA, configDir })).status).toBe(0);
+
+    fs.writeFileSync(path.join(repoB, "local-diverged.txt"), "local diverged change\n");
+    await execCli({ args: ["add", "local-diverged.txt"], cwd: repoB, configDir });
+    await execCli({
+      args: [
+        "commit",
+        "-m",
+        "Local diverged commit",
+        "--author-name",
+        "Bob",
+        "--author-email",
+        "bob@example.com",
+      ],
+      cwd: repoB,
+      configDir,
+    });
+
+    const headBefore = fs.readFileSync(
+      path.join(repoB, ".reposphere/refs/heads/main"),
+      "utf8"
+    );
+    const snapshotBefore = snapshotTreeBytes(repoB);
+
+    const divergedPull = await execCli({ args: ["pull"], cwd: repoB, configDir });
+    expect(divergedPull.status).not.toBe(0);
+    expect(divergedPull.stderr).toContain("NON_FAST_FORWARD");
+    expect(divergedPull.stderr).toContain("diverged");
+    expect(
+      fs.readFileSync(path.join(repoB, ".reposphere/refs/heads/main"), "utf8")
+    ).toBe(headBefore);
+    expect(snapshotTreeBytes(repoB)).toEqual(snapshotBefore);
+    expect(fs.existsSync(path.join(repoB, "remote-only.txt"))).toBe(false);
+
+    const divergedPush = await execCli({ args: ["push"], cwd: repoB, configDir });
+    expect(divergedPush.status).not.toBe(0);
+    expect(divergedPush.stderr).toContain("NON_FAST_FORWARD");
+    expect(divergedPush.stderr.toLowerCase()).toContain("pull");
   });
 });
