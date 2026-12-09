@@ -1,10 +1,9 @@
-const { describe, it } = require("node:test");
-const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
-const path = require("node:path");
-const { parseEnv } = require("../config/env");
+import { describe, it, expect } from "vitest";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { parseEnv } from "../src/config/env";
 
-const VALID_BASE_ENV = {
+const VALID_BASE_ENV: Record<string, string> = {
   NODE_ENV: "development",
   PORT: "3002",
   MONGODB_URI: "mongodb://localhost:27017/reposphere",
@@ -28,51 +27,49 @@ const VALID_BASE_ENV = {
   API_URL: "http://localhost:3002",
 };
 
-describe("config/env", () => {
+describe("src/config/env", () => {
   it("parses valid environment variables and coerces types", () => {
     const parsed = parseEnv(VALID_BASE_ENV);
-    assert.equal(parsed.PORT, 3002);
-    assert.equal(parsed.REFRESH_TOKEN_TTL_DAYS, 30);
-    assert.equal(parsed.COOKIE_DOMAIN, undefined);
-    assert.equal(parsed.GITHUB_CLIENT_ID, undefined);
-    assert.equal(parsed.S3_BUCKET, "reposphere-local");
+    expect(parsed.PORT).toBe(3002);
+    expect(parsed.REFRESH_TOKEN_TTL_DAYS).toBe(30);
+    expect(parsed.COOKIE_DOMAIN).toBeUndefined();
+    expect(parsed.GITHUB_CLIENT_ID).toBeUndefined();
+    expect(parsed.S3_BUCKET).toBe("reposphere-local");
   });
 
   it("rejects missing required variables", () => {
-    assert.throws(
-      () => parseEnv({}),
-      /Invalid environment configuration/
-    );
+    expect(() => parseEnv({})).toThrow(/Invalid environment configuration/);
   });
 
   it("rejects short JWT_ACCESS_SECRET without leaking the secret value", () => {
     const shortSecret = "too-short-secret-value";
-    assert.throws(
-      () => parseEnv({ ...VALID_BASE_ENV, JWT_ACCESS_SECRET: shortSecret }),
-      (err) => {
-        assert.match(err.message, /JWT_ACCESS_SECRET/);
-        assert.ok(!err.message.includes(shortSecret));
-        return true;
-      }
-    );
+    let caught: Error | undefined;
+    try {
+      parseEnv({ ...VALID_BASE_ENV, JWT_ACCESS_SECRET: shortSecret });
+    } catch (err) {
+      caught = err as Error;
+    }
+    expect(caught).toBeDefined();
+    expect(caught?.message).toMatch(/JWT_ACCESS_SECRET/);
+    expect(caught?.message.includes(shortSecret)).toBe(false);
   });
 
   it("rejects invalid MONGODB_URI scheme", () => {
-    assert.throws(
-      () => parseEnv({ ...VALID_BASE_ENV, MONGODB_URI: "http://localhost:27017" }),
-      /MONGODB_URI/
-    );
+    expect(() =>
+      parseEnv({ ...VALID_BASE_ENV, MONGODB_URI: "http://localhost:27017" })
+    ).toThrow(/MONGODB_URI/);
   });
 
   it("refuses to start server when required env is missing", () => {
-    const rootDir = path.resolve(__dirname, "..");
-    const res = spawnSync(process.execPath, ["index.js", "start"], {
+    const rootDir = process.cwd();
+    const tsxBin = path.join(rootDir, "node_modules", ".bin", "tsx");
+    const res = spawnSync(tsxBin, ["src/server.ts"], {
       cwd: rootDir,
       env: { PATH: process.env.PATH, NODE_ENV: "test" },
       encoding: "utf8",
       timeout: 5000,
     });
-    assert.notEqual(res.status, 0);
-    assert.match(res.stderr, /Invalid environment configuration/);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toMatch(/Invalid environment configuration/);
   });
 });
