@@ -57,7 +57,7 @@ Security is treated as a feature with tests, not a checklist at the end. This do
 - Cap pagination `limit`; cap number of notifications and tokens per user.
 
 ### 5.4 Repository content safety
-- **Never render repository files as HTML.** Display as escaped text or via a syntax highlighter that escapes. Serve downloads with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+- **Never render repository files as HTML.** Display as escaped text or via a syntax highlighter that escapes; inline text blobs return JSON (`application/json`) or `Content-Type: text/plain; charset=utf-8` on `?raw=1`, always with `X-Content-Type-Options: nosniff`. Serve downloads with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
 - **Path traversal:** validate every path in trees on the server and in the CLI (see hashing spec); on checkout/pull, resolve the target path and verify it stays inside the working directory; never follow symlinks outside it.
 - **Size and count limits:** enforce at init (declared sizes), at presign (content-length constraints where supported) and at finalize (HEAD size check).
 - Do not execute or interpret uploaded content on the server.

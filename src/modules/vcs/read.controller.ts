@@ -70,8 +70,12 @@ export async function readBlobController(
     ref: string;
     path: string | string[];
   };
-  const query = (res.locals.validated?.query ?? {}) as { download?: string };
+  const query = (res.locals.validated?.query ?? {}) as {
+    download?: string;
+    raw?: string;
+  };
   const forceDownload = query.download === "1" || query.download === "true";
+  const rawMode = query.raw === "1" || query.raw === "true";
 
   const result = await readRepoBlob({
     repo: req.repoDoc!,
@@ -92,7 +96,16 @@ export async function readBlobController(
       "Content-Disposition",
       `attachment; filename="${result.filename}"`
     );
+    res.status(200).json(result);
+    return;
   }
+
+  if (rawMode) {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.status(200).send(result.content);
+    return;
+  }
+
   res.status(200).json(result);
 }
 

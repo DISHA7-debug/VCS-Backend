@@ -51,6 +51,7 @@ export const blobReadSchema = {
   query: z
     .object({
       download: z.enum(["0", "1", "true", "false"]).optional(),
+      raw: z.enum(["0", "1", "true", "false"]).optional(),
     })
     .strict(),
 };
