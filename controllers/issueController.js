@@ -63,14 +63,16 @@ async function deleteIssueById(req, res) {
 }
 
 async function getAllIssues(req, res) {
-  const { id } = req.params;
-
   try {
-    const issues = Issue.find({ repository: id });
+    const repoFilter =
+      req.user && req.user.id
+        ? { $or: [{ visibility: true }, { owner: req.user.id }] }
+        : { visibility: true };
 
-    if (!issues) {
-      return res.status(404).json({ error: "Issues not found!" });
-    }
+    const visibleRepos = await Repository.find(repoFilter).select("_id");
+    const visibleRepoIds = visibleRepos.map((r) => r._id);
+
+    const issues = await Issue.find({ repository: { $in: visibleRepoIds } });
     res.status(200).json(issues);
   } catch (err) {
     console.error("Error during issue fetching : ", err.message);
@@ -81,15 +83,30 @@ async function getAllIssues(req, res) {
 async function getIssueById(req, res) {
   const { id } = req.params;
   try {
-    const issue = await Issue.findById(id);
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ error: "Issue not found!" });
+    }
 
-    if (!issue) {
+    const issue = await Issue.findById(id).populate(
+      "repository",
+      "visibility owner"
+    );
+
+    if (!issue || !issue.repository) {
+      return res.status(404).json({ error: "Issue not found!" });
+    }
+
+    const isOwner =
+      req.user &&
+      req.user.id &&
+      String(issue.repository.owner) === String(req.user.id);
+    if (!issue.repository.visibility && !isOwner) {
       return res.status(404).json({ error: "Issue not found!" });
     }
 
     res.json(issue);
   } catch (err) {
-    console.error("Error during issue updation : ", err.message);
+    console.error("Error during issue fetching : ", err.message);
     res.status(500).send("Server error");
   }
 }
