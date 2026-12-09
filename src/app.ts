@@ -5,10 +5,7 @@ import { LIMITS } from "./config/constants";
 import { logger } from "./config/logger";
 import { requestIdMiddleware } from "./middleware/requestId";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
-
-// Legacy Phase 0 JS router mounted via allowJs until Phase 1B module migration
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const mainRouter = require("../routes/main.router");
+import mainRouter from "../routes/main.router";
 
 export interface CreateAppOptions {
   registerTestRoutes?: (app: Express) => void;
