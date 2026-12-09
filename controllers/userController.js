@@ -55,7 +55,7 @@ async function login(req, res) {
   const { email, password } = req.body;
 
   try {
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email }).select("+password");
     if (!user) {
       return res.status(400).json({ message: "Invalid credentials!" });
     }
@@ -84,7 +84,7 @@ async function login(req, res) {
 /* -------------------- GET ALL USERS -------------------- */
 async function getAllUsers(req, res) {
   try {
-    const users = await User.find().select("-password");
+    const users = await User.find().select("-password -email");
     res.json(users);
   } catch (err) {
     console.error("Error fetching users:", err);
@@ -95,7 +95,7 @@ async function getAllUsers(req, res) {
 /* -------------------- GET USER PROFILE -------------------- */
 async function getUserProfile(req, res) {
   try {
-    const user = await User.findById(req.params.id).select("-password");
+    const user = await User.findById(req.params.id).select("-password -email");
     if (!user) {
       return res.status(404).json({ message: "User not found!" });
     }
@@ -111,7 +111,10 @@ async function updateUserProfile(req, res) {
   const { email, password } = req.body;
 
   try {
-    let updateData = { email };
+    let updateData = {};
+    if (email !== undefined) {
+      updateData.email = email;
+    }
 
     if (password) {
       const salt = await bcrypt.genSalt(10);
@@ -122,7 +125,7 @@ async function updateUserProfile(req, res) {
       req.params.id,
       { $set: updateData },
       { new: true }
-    ).select("-password");
+    ).select("-password -email");
 
     if (!updatedUser) {
       return res.status(404).json({ message: "User not found!" });

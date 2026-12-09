@@ -39,7 +39,7 @@ async function createRepository(req, res) {
 async function getAllRepositories(req, res) {
   try {
     const repositories = await Repository.find({})
-      .populate("owner")
+      .populate("owner", "username")
       .populate("issues");
 
     res.json(repositories);
@@ -53,7 +53,7 @@ async function fetchRepositoryById(req, res) {
   const { id } = req.params;
   try {
     const repository = await Repository.find({ _id: id })
-      .populate("owner")
+      .populate("owner", "username")
       .populate("issues");
 
     res.json(repository);
@@ -67,7 +67,7 @@ async function fetchRepositoryByName(req, res) {
   const { name } = req.params;
   try {
     const repository = await Repository.find({ name })
-      .populate("owner")
+      .populate("owner", "username")
       .populate("issues");
 
     res.json(repository);
