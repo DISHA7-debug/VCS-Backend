@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate, requireScopes } from "../../middleware/authenticate";
 import { authorize } from "../../middleware/authorize";
+import { createRateLimiters, type RateLimiters } from "../../middleware/rateLimit";
 import { validate } from "../../middleware/validate";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { createIssuesRouter } from "../issues/issues.routes";
@@ -35,7 +36,9 @@ import {
   pushInitController,
 } from "../vcs/transfer.controller";
 
-export function createReposRouter(): Router {
+export function createReposRouter(
+  limiters: RateLimiters = createRateLimiters()
+): Router {
   const router = Router();
 
   router.get(
@@ -94,33 +97,34 @@ export function createReposRouter(): Router {
   router.post(
     "/:owner/:name/push/init",
     authenticate(),
-    validate(pushInitSchema),
+    limiters.pushInit,
     loadRepoByOwnerAndName,
     authorize("repo:push"),
+    validate(pushInitSchema),
     asyncHandler(pushInitController)
   );
   router.post(
     "/:owner/:name/push/finalize",
     authenticate(),
-    validate(pushFinalizeSchema),
     loadRepoByOwnerAndName,
     authorize("repo:push"),
+    validate(pushFinalizeSchema),
     asyncHandler(pushFinalizeController)
   );
   router.get(
     "/:owner/:name/pull/plan",
     authenticate({ optional: true }),
-    validate(pullPlanSchema),
     loadRepoByOwnerAndName,
     authorize("repo:view"),
+    validate(pullPlanSchema),
     asyncHandler(pullPlanController)
   );
   router.post(
     "/:owner/:name/blobs/download-urls",
     authenticate({ optional: true }),
-    validate(blobDownloadUrlsSchema),
     loadRepoByOwnerAndName,
     authorize("repo:view"),
+    validate(blobDownloadUrlsSchema),
     asyncHandler(blobDownloadUrlsController)
   );
 

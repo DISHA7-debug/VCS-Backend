@@ -1,11 +1,17 @@
 import type { Types } from "mongoose";
 import { CommitModel } from "../../db/models/Commit";
-import { PushSessionModel, type PushSessionDocument } from "../../db/models/PushSession";
+import {
+  PushSessionModel,
+  type PushFinalizeResult,
+  type PushSessionBlobEntry,
+} from "../../db/models/PushSession";
 import { RepoBlobModel } from "../../db/models/RepoBlob";
 import type { RepositoryDocument } from "../../db/models/Repository";
 import { LIMITS } from "../../config/constants";
 import {
+  BLOB_KEY_REGEX,
   buildBlobObjectKey,
+  buildRepoObjectsPrefix,
   createStorageProviderFromEnv,
   sha256HexToBase64,
   type StorageProvider,
@@ -33,13 +39,14 @@ import {
 export interface PushInitInput {
   branch: string;
   expectedOldHead: string | null;
+  newHead?: string;
   commits: CommitPayloadInput[];
   blobs?: Array<{ hash: string; size: number }>;
   blobHashes?: string[];
 }
 
 export interface PushFinalizeInput {
-  pushId?: string;
+  pushId: string;
   branch: string;
   expectedOldHead: string | null;
   newHead: string;
@@ -233,7 +240,6 @@ async function assertCommitGraphAndFastForward(params: {
     }
   }
 
-  // Ensure every external parent commit referenced by the pushed commits already exists in DB
   const externalParentHashes = new Set<string>();
   for (const commit of params.verifiedCommits) {
     for (const parentHash of commit.parents) {
@@ -261,7 +267,6 @@ async function assertCommitGraphAndFastForward(params: {
     return;
   }
 
-  // Verify expectedOldHead is reachable as an ancestor of targetHead (prevents forged unrelated branches)
   const visited = new Set<string>();
   const queue: string[] = [params.targetHead];
   while (queue.length > 0) {
@@ -300,46 +305,258 @@ async function assertCommitGraphAndFastForward(params: {
   );
 }
 
-async function releaseSessionReservationIfPending(
-  session: Pick<PushSessionDocument, "_id" | "repo" | "repoOwner" | "reservedBytes">
+/**
+ * Deletes uploaded-but-unfinalized S3 objects owned by a released or expired push session,
+ * sparing any blob already recorded in RepoBlobModel, needed by another live pending session,
+ * or explicitly preserved for a same-branch partial-upload retry.
+ */
+async function deleteUnrecordedSessionBlobs(
+  repoId: string,
+  blobs: readonly PushSessionBlobEntry[],
+  storage: StorageProvider,
+  preservedHashes?: ReadonlySet<string>
+): Promise<number> {
+  const candidates = [...new Set(blobs.map((b) => b.hash))].filter(
+    (h) => !preservedHashes?.has(h)
+  );
+  if (candidates.length === 0) return 0;
+
+  const now = new Date();
+  const [recorded, activeOtherSessions] = await Promise.all([
+    RepoBlobModel.find({ repo: repoId, hash: { $in: candidates } })
+      .select("hash")
+      .lean<Array<{ hash: string }>>(),
+    PushSessionModel.find({
+      repo: repoId,
+      status: { $in: ["pending", "finalizing"] },
+      expiresAt: { $gt: now },
+    })
+      .select("unrecordedBlobs.hash")
+      .lean<Array<{ unrecordedBlobs?: Array<{ hash: string }> }>>(),
+  ]);
+
+  const keepSet = new Set(recorded.map((r) => r.hash));
+  for (const s of activeOtherSessions) {
+    for (const b of s.unrecordedBlobs ?? []) {
+      keepSet.add(b.hash);
+    }
+  }
+
+  const toDelete = candidates.filter((h) => !keepSet.has(h));
+  if (toDelete.length === 0) return 0;
+
+  await mapWithConcurrency(toDelete, STORAGE_CONCURRENCY, async (hash) => {
+    await storage.delete(buildBlobObjectKey(repoId, hash)).catch(() => undefined);
+  });
+
+  return toDelete.length;
+}
+
+async function releasePendingSessionDoc(
+  session: {
+    _id: Types.ObjectId;
+    repo: Types.ObjectId | string;
+    repoOwner: Types.ObjectId | string;
+    reservedBytes: number;
+    unrecordedBlobs?: PushSessionBlobEntry[];
+  },
+  storage: StorageProvider,
+  preservedHashes?: ReadonlySet<string>
 ): Promise<boolean> {
   const claimed = await PushSessionModel.findOneAndUpdate(
     { _id: session._id, status: "pending" },
     { $set: { status: "released" } },
     { returnDocument: "before" }
   )
-    .select("repo repoOwner reservedBytes")
-    .lean<{ repo: unknown; repoOwner: unknown; reservedBytes: number } | null>();
+    .select("repo repoOwner reservedBytes unrecordedBlobs")
+    .lean<{
+      repo: Types.ObjectId;
+      repoOwner: Types.ObjectId;
+      reservedBytes: number;
+      unrecordedBlobs?: PushSessionBlobEntry[];
+    } | null>();
 
   if (!claimed) {
     return false;
   }
 
-  await releaseRepoStorageBytes(
-    String(claimed.repo),
-    String(claimed.repoOwner),
-    claimed.reservedBytes
+  const repoId = String(claimed.repo);
+  await releaseRepoStorageBytes(repoId, String(claimed.repoOwner), claimed.reservedBytes);
+  await deleteUnrecordedSessionBlobs(
+    repoId,
+    claimed.unrecordedBlobs ?? [],
+    storage,
+    preservedHashes
   );
   return true;
+}
+
+export async function sweepExpiredPushSessions(
+  storage: StorageProvider = createStorageProviderFromEnv()
+): Promise<{ releasedSessions: number; deletedObjects: number }> {
+  const now = new Date();
+  const expired = await PushSessionModel.find({
+    status: "pending",
+    expiresAt: { $lte: now },
+  })
+    .select("_id repo repoOwner reservedBytes unrecordedBlobs")
+    .lean<
+      Array<{
+        _id: Types.ObjectId;
+        repo: Types.ObjectId;
+        repoOwner: Types.ObjectId;
+        reservedBytes: number;
+        unrecordedBlobs?: PushSessionBlobEntry[];
+      }>
+    >();
+
+  let releasedSessions = 0;
+  let deletedObjects = 0;
+
+  for (const session of expired) {
+    const claimed = await PushSessionModel.findOneAndUpdate(
+      { _id: session._id, status: "pending" },
+      { $set: { status: "released" } },
+      { returnDocument: "before" }
+    )
+      .select("repo repoOwner reservedBytes unrecordedBlobs")
+      .lean<{
+        repo: Types.ObjectId;
+        repoOwner: Types.ObjectId;
+        reservedBytes: number;
+        unrecordedBlobs?: PushSessionBlobEntry[];
+      } | null>();
+
+    if (!claimed) continue;
+    releasedSessions++;
+    const repoId = String(claimed.repo);
+    await releaseRepoStorageBytes(
+      repoId,
+      String(claimed.repoOwner),
+      claimed.reservedBytes
+    );
+    deletedObjects += await deleteUnrecordedSessionBlobs(
+      repoId,
+      claimed.unrecordedBlobs ?? [],
+      storage
+    );
+  }
+
+  return { releasedSessions, deletedObjects };
+}
+
+/**
+ * Removes S3 objects under repos/<repoId>/objects/ that are neither recorded in RepoBlobModel
+ * nor referenced by an unexpired active PushSession.
+ */
+export async function purgeOrphanRepositoryObjects(
+  repoId: string,
+  storage: StorageProvider = createStorageProviderFromEnv()
+): Promise<{ deletedKeys: string[] }> {
+  const prefix = buildRepoObjectsPrefix(repoId);
+  const allKeys = await storage.listKeys(prefix);
+  if (allKeys.length === 0) {
+    return { deletedKeys: [] };
+  }
+
+  const now = new Date();
+  const [recorded, activeSessions] = await Promise.all([
+    RepoBlobModel.find({ repo: repoId })
+      .select("hash")
+      .lean<Array<{ hash: string }>>(),
+    PushSessionModel.find({
+      repo: repoId,
+      status: { $in: ["pending", "finalizing"] },
+      expiresAt: { $gt: now },
+    })
+      .select("unrecordedBlobs.hash")
+      .lean<Array<{ unrecordedBlobs?: Array<{ hash: string }> }>>(),
+  ]);
+
+  const referencedHashes = new Set(recorded.map((r) => r.hash));
+  for (const s of activeSessions) {
+    for (const b of s.unrecordedBlobs ?? []) {
+      referencedHashes.add(b.hash);
+    }
+  }
+
+  const orphanKeys = allKeys.filter((key) => {
+    if (!BLOB_KEY_REGEX.test(key)) return false;
+    const hash = key.slice(prefix.length);
+    return !referencedHashes.has(hash);
+  });
+
+  if (orphanKeys.length > 0) {
+    await mapWithConcurrency(orphanKeys, STORAGE_CONCURRENCY, async (key) => {
+      await storage.delete(key);
+    });
+  }
+
+  return { deletedKeys: orphanKeys };
 }
 
 async function releaseStalePendingSessions(
   repoId: string,
   actorId: string,
-  branchName: string
+  branchName: string,
+  storage: StorageProvider,
+  retryPreservedHashes: ReadonlySet<string>
 ): Promise<void> {
   const now = new Date();
   const staleSessions = await PushSessionModel.find({
-    repo: repoId,
     status: "pending",
-    $or: [{ expiresAt: { $lte: now } }, { actor: actorId, branch: branchName }],
+    $or: [
+      { expiresAt: { $lte: now } },
+      { repo: repoId, actor: actorId, branch: branchName },
+    ],
   })
-    .select("_id repo repoOwner reservedBytes")
-    .lean<Array<{ _id: unknown; repo: unknown; repoOwner: unknown; reservedBytes: number }>>();
+    .select("_id repo repoOwner branch actor reservedBytes expiresAt unrecordedBlobs")
+    .lean<
+      Array<{
+        _id: Types.ObjectId;
+        repo: Types.ObjectId;
+        repoOwner: Types.ObjectId;
+        branch: string;
+        actor: Types.ObjectId;
+        reservedBytes: number;
+        expiresAt: Date;
+        unrecordedBlobs?: PushSessionBlobEntry[];
+      }>
+    >();
 
   for (const session of staleSessions) {
-    await releaseSessionReservationIfPending(session as PushSessionDocument);
+    const isSameBranchRetry =
+      String(session.repo) === repoId &&
+      String(session.actor) === actorId &&
+      session.branch === branchName &&
+      session.expiresAt > now;
+
+    await releasePendingSessionDoc(
+      session,
+      storage,
+      isSameBranchRetry ? retryPreservedHashes : undefined
+    );
   }
+}
+
+function resolveBatchHead(
+  verifiedCommits: readonly VerifiedCommitData[],
+  explicitNewHead?: string
+): string {
+  if (explicitNewHead) {
+    return explicitNewHead;
+  }
+  const referencedAsParent = new Set<string>();
+  for (const commit of verifiedCommits) {
+    for (const parent of commit.parents) {
+      referencedAsParent.add(parent);
+    }
+  }
+  const tips = verifiedCommits.filter((c) => !referencedAsParent.has(c.hash));
+  if (tips.length === 1) {
+    return tips[0]!.hash;
+  }
+  return verifiedCommits[verifiedCommits.length - 1]!.hash;
 }
 
 export async function initPush(params: {
@@ -367,7 +584,7 @@ export async function initPush(params: {
   await assertBranchReadyForPush(repoId, branchName, params.input.expectedOldHead);
 
   const verifiedCommits = params.input.commits.map(verifyAndNormalizeCommit);
-  const batchHead = verifiedCommits[verifiedCommits.length - 1]!.hash;
+  const batchHead = resolveBatchHead(verifiedCommits, params.input.newHead);
 
   await assertCommitGraphAndFastForward({
     repoId,
@@ -379,14 +596,17 @@ export async function initPush(params: {
   const declaredMap = collectDeclaredBlobSizes(verifiedCommits);
   const candidates = resolveCandidateBlobsForInit(declaredMap, params.input);
 
-  // Determine which commits and blobs are already recorded in this repository
-  const commitHashes = verifiedCommits.map((c) => c.hash);
+  const commitHashes = [...new Set(verifiedCommits.map((c) => c.hash))].sort();
+  const manifestBlobs: PushSessionBlobEntry[] = [...declaredMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([hash, sizeBytes]) => ({ hash, sizeBytes }));
+
   const [knownCommitsSet, recordedBlobs] = await Promise.all([
     findKnownCommitHashes(repoId, commitHashes),
-    candidates.length > 0
+    manifestBlobs.length > 0
       ? RepoBlobModel.find({
           repo: repoId,
-          hash: { $in: candidates.map((c) => c.hash) },
+          hash: { $in: manifestBlobs.map((b) => b.hash) },
         })
           .select("hash sizeBytes")
           .lean<Array<{ hash: string; sizeBytes: number }>>()
@@ -394,9 +614,33 @@ export async function initPush(params: {
   ]);
 
   const recordedSet = new Set(recordedBlobs.map((b) => b.hash));
-  const unrecordedCandidates = candidates.filter((c) => !recordedSet.has(c.hash));
+  const unrecordedManifestBlobs = manifestBlobs.filter((b) => !recordedSet.has(b.hash));
+  const unrecordedHashSet = new Set(unrecordedManifestBlobs.map((b) => b.hash));
 
-  // Check whether any unrecorded blob is already present in MinIO/S3 (partial-upload retry)
+  // Reclaim expired sessions & superseded same-branch session before checking pending cap and S3 state
+  await releaseStalePendingSessions(
+    repoId,
+    params.actorId,
+    branchName,
+    storage,
+    unrecordedHashSet
+  );
+
+  // Enforce per-user cap on active unexpired pending push sessions
+  const activePendingCount = await PushSessionModel.countDocuments({
+    actor: params.actorId,
+    status: "pending",
+    expiresAt: { $gt: new Date() },
+  });
+  if (activePendingCount >= LIMITS.MAX_PENDING_PUSH_SESSIONS_PER_USER) {
+    throw new ApiError(
+      429,
+      "TOO_MANY_PENDING_PUSHES",
+      `At most ${LIMITS.MAX_PENDING_PUSH_SESSIONS_PER_USER} active pending push sessions are allowed per user`
+    );
+  }
+
+  const unrecordedCandidates = candidates.filter((c) => !recordedSet.has(c.hash));
   const headChecks = await withStorageGuard(() =>
     mapWithConcurrency(unrecordedCandidates, STORAGE_CONCURRENCY, async (blob) => {
       const key = buildBlobObjectKey(repoId, blob.hash);
@@ -405,21 +649,24 @@ export async function initPush(params: {
     })
   );
 
-  // Also check any remaining tree blobs not yet in RepoBlobModel if caller sent an explicit subset
-  const unrecordedTreeTotalBytes = [...declaredMap.entries()]
-    .filter(([hash]) => !recordedSet.has(hash))
-    .reduce((sum, [, size]) => sum + size, 0);
+  const expectedChecksumMatches = (
+    hash: string,
+    declaredSize: number,
+    head: { sizeBytes: number; checksumSha256?: string } | null
+  ) =>
+    head !== null &&
+    head.sizeBytes === declaredSize &&
+    head.checksumSha256 === sha256HexToBase64(hash);
 
   const missingEntries = headChecks.filter(
     ({ blob, existingHead }) =>
-      existingHead === null || existingHead.sizeBytes !== blob.size
+      !expectedChecksumMatches(blob.hash, blob.size, existingHead)
   );
 
-  // Release any expired sessions or superseded pending session by this user on the same branch
-  await releaseStalePendingSessions(repoId, params.actorId, branchName);
-
-  // Reserve quota for all unrecorded blobs in this push (never double-counting RepoBlob rows)
-  const reservedBytes = unrecordedTreeTotalBytes;
+  const reservedBytes = unrecordedManifestBlobs.reduce(
+    (sum, b) => sum + b.sizeBytes,
+    0
+  );
   await reserveStorageQuotaAtomic({
     repoId,
     userId: repoOwnerId,
@@ -461,6 +708,9 @@ export async function initPush(params: {
     branch: branchName,
     expectedOldHead: params.input.expectedOldHead,
     newHead: batchHead,
+    commitHashes,
+    manifestBlobs,
+    unrecordedBlobs: unrecordedManifestBlobs,
     missingBlobs: missingEntries.map(({ blob }) => ({
       hash: blob.hash,
       sizeBytes: blob.size,
@@ -480,13 +730,73 @@ export async function initPush(params: {
   };
 }
 
+function assertSessionManifestMatches(params: {
+  session: {
+    branch: string;
+    expectedOldHead: string | null;
+    newHead: string;
+    commitHashes?: string[];
+    manifestBlobs?: PushSessionBlobEntry[];
+  };
+  branchName: string;
+  expectedOldHead: string | null;
+  newHead: string;
+  verifiedCommits: readonly VerifiedCommitData[];
+  declaredMap: Map<string, number>;
+}): void {
+  if (
+    params.session.branch !== params.branchName ||
+    params.session.expectedOldHead !== params.expectedOldHead ||
+    params.session.newHead !== params.newHead
+  ) {
+    throw ApiError.badRequest(
+      "SESSION_MANIFEST_MISMATCH",
+      "Finalize branch or head targets do not match initialized push session"
+    );
+  }
+
+  const submittedCommitHashes = [
+    ...new Set(params.verifiedCommits.map((c) => c.hash)),
+  ].sort();
+  const sessionCommitHashes = [...(params.session.commitHashes ?? [])].sort();
+  if (
+    submittedCommitHashes.length !== sessionCommitHashes.length ||
+    submittedCommitHashes.some((h, i) => h !== sessionCommitHashes[i])
+  ) {
+    throw ApiError.badRequest(
+      "SESSION_MANIFEST_MISMATCH",
+      "Finalize commits do not match initialized push session manifest"
+    );
+  }
+
+  const submittedBlobs = [...params.declaredMap.entries()].sort(([a], [b]) =>
+    a.localeCompare(b)
+  );
+  const sessionBlobs = [...(params.session.manifestBlobs ?? [])].sort((a, b) =>
+    a.hash.localeCompare(b.hash)
+  );
+
+  if (
+    submittedBlobs.length !== sessionBlobs.length ||
+    submittedBlobs.some(
+      ([hash, size], i) =>
+        hash !== sessionBlobs[i]!.hash || size !== sessionBlobs[i]!.sizeBytes
+    )
+  ) {
+    throw ApiError.badRequest(
+      "SESSION_MANIFEST_MISMATCH",
+      "Finalize blobs do not match initialized push session manifest"
+    );
+  }
+}
+
 export async function finalizePush(params: {
   repo: RepositoryDocument;
   actorId: string;
   input: PushFinalizeInput;
   meta?: SessionMeta;
   storage?: StorageProvider;
-}) {
+}): Promise<PushFinalizeResult> {
   const storage = params.storage ?? createStorageProviderFromEnv();
   const branchName = validateBranchName(params.input.branch);
   const repoId = extractObjectId(params.repo._id);
@@ -503,92 +813,132 @@ export async function finalizePush(params: {
     );
   }
 
-  // Locate and claim any matching pending PushSession reservation
-  let claimedSession: {
+  const session = await PushSessionModel.findById(params.input.pushId).lean<{
     _id: Types.ObjectId;
+    repo: Types.ObjectId;
+    repoOwner: Types.ObjectId;
+    actor: Types.ObjectId;
+    branch: string;
+    expectedOldHead: string | null;
+    newHead: string;
+    commitHashes?: string[];
+    manifestBlobs?: PushSessionBlobEntry[];
+    unrecordedBlobs?: PushSessionBlobEntry[];
     reservedBytes: number;
+    status: "pending" | "finalizing" | "finalized" | "released";
+    finalizedResult?: PushFinalizeResult | null;
     expiresAt: Date;
-  } | null = null;
+  } | null>();
 
-  if (params.input.pushId) {
-    const claimed = await PushSessionModel.findOneAndUpdate(
-      {
-        _id: params.input.pushId,
-        repo: repoId,
-        actor: params.actorId,
-        status: "pending",
-      },
-      { $set: { status: "finalized", finalizedAt: new Date() } },
-      { returnDocument: "before" }
-    )
-      .select("_id reservedBytes expiresAt")
-      .lean<{ _id: Types.ObjectId; reservedBytes: number; expiresAt: Date } | null>();
-
-    if (claimed) {
-      if (claimed.expiresAt <= new Date()) {
-        await releaseRepoStorageBytes(repoId, repoOwnerId, claimed.reservedBytes);
-        await PushSessionModel.updateOne(
-          { _id: claimed._id },
-          { $set: { status: "released", finalizedAt: null } }
-        );
-      } else {
-        claimedSession = claimed;
-      }
-    }
-  } else {
-    const claimed = await PushSessionModel.findOneAndUpdate(
-      {
-        repo: repoId,
-        actor: params.actorId,
-        branch: branchName,
-        newHead: params.input.newHead,
-        status: "pending",
-        expiresAt: { $gt: new Date() },
-      },
-      { $set: { status: "finalized", finalizedAt: new Date() } },
-      { sort: { createdAt: -1 }, returnDocument: "before" }
-    )
-      .select("_id reservedBytes expiresAt")
-      .lean<{ _id: Types.ObjectId; reservedBytes: number; expiresAt: Date } | null>();
-    if (claimed) {
-      claimedSession = claimed;
-    }
+  if (
+    !session ||
+    String(session.repo) !== repoId ||
+    String(session.actor) !== params.actorId
+  ) {
+    throw ApiError.notFound("Push session not found", "PUSH_SESSION_NOT_FOUND");
   }
 
-  const initialReserved = claimedSession?.reservedBytes ?? 0;
+  const verifiedCommits = params.input.commits.map(verifyAndNormalizeCommit);
+  const declaredMap = collectDeclaredBlobSizes(verifiedCommits);
 
-  const releaseUncommittedReservation = async () => {
+  assertSessionManifestMatches({
+    session,
+    branchName,
+    expectedOldHead: params.input.expectedOldHead,
+    newHead: params.input.newHead,
+    verifiedCommits,
+    declaredMap,
+  });
+
+  if (session.status === "finalized" && session.finalizedResult) {
+    return {
+      branch: session.finalizedResult.branch,
+      head: session.finalizedResult.head,
+      commitsCount: session.finalizedResult.commitsCount,
+      addedBytes: session.finalizedResult.addedBytes,
+    };
+  }
+
+  if (session.status === "finalizing") {
+    throw ApiError.conflict(
+      "Push session is currently finalizing; retry shortly",
+      "PUSH_FINALIZE_IN_PROGRESS"
+    );
+  }
+
+  if (session.status === "released") {
+    throw ApiError.conflict(
+      "Push session has been released; run push/init again",
+      "PUSH_SESSION_EXPIRED"
+    );
+  }
+
+  if (session.expiresAt <= new Date()) {
+    await releasePendingSessionDoc(session, storage);
+    throw ApiError.conflict(
+      "Push session expired; run push/init again",
+      "PUSH_SESSION_EXPIRED"
+    );
+  }
+
+  const claimed = await PushSessionModel.findOneAndUpdate(
+    { _id: session._id, status: "pending" },
+    { $set: { status: "finalizing" } },
+    { returnDocument: "before" }
+  )
+    .select("reservedBytes unrecordedBlobs")
+    .lean<{ reservedBytes: number; unrecordedBlobs?: PushSessionBlobEntry[] } | null>();
+
+  if (!claimed) {
+    const refreshed = await PushSessionModel.findById(session._id)
+      .select("status finalizedResult")
+      .lean<{
+        status: string;
+        finalizedResult?: PushFinalizeResult | null;
+      } | null>();
+    if (refreshed?.status === "finalized" && refreshed.finalizedResult) {
+      return {
+        branch: refreshed.finalizedResult.branch,
+        head: refreshed.finalizedResult.head,
+        commitsCount: refreshed.finalizedResult.commitsCount,
+        addedBytes: refreshed.finalizedResult.addedBytes,
+      };
+    }
+    throw ApiError.conflict(
+      "Push session state changed concurrently; retry push/init",
+      "PUSH_SESSION_EXPIRED"
+    );
+  }
+
+  const initialReserved = claimed.reservedBytes ?? 0;
+  const sessionUnrecorded = claimed.unrecordedBlobs ?? [];
+
+  const releaseUncommittedSession = async (cleanupBlobs = true) => {
     if (initialReserved > 0) {
       await releaseRepoStorageBytes(repoId, repoOwnerId, initialReserved);
     }
-    if (claimedSession) {
-      await PushSessionModel.updateOne(
-        { _id: claimedSession._id },
-        { $set: { status: "released", finalizedAt: null } }
-      );
+    await PushSessionModel.updateOne(
+      { _id: session._id },
+      { $set: { status: "released", finalizedAt: null } }
+    );
+    if (cleanupBlobs) {
+      await deleteUnrecordedSessionBlobs(repoId, sessionUnrecorded, storage);
     }
   };
 
-  let verifiedCommits: VerifiedCommitData[];
-  let declaredMap: Map<string, number>;
   try {
     await assertBranchReadyForPush(repoId, branchName, params.input.expectedOldHead);
-
-    verifiedCommits = params.input.commits.map(verifyAndNormalizeCommit);
     await assertCommitGraphAndFastForward({
       repoId,
       verifiedCommits,
       expectedOldHead: params.input.expectedOldHead,
       targetHead: params.input.newHead,
     });
-
-    declaredMap = collectDeclaredBlobSizes(verifiedCommits);
   } catch (err) {
-    await releaseUncommittedReservation();
+    await releaseUncommittedSession(true);
     throw err;
   }
 
-  // Verify every blob NOT yet recorded in RepoBlobModel exists in object storage with matching size
   const allHashes = [...declaredMap.keys()];
   const alreadyRecorded =
     allHashes.length > 0
@@ -600,7 +950,6 @@ export async function finalizePush(params: {
           .lean<Array<{ hash: string; sizeBytes: number }>>()
       : [];
   const recordedSet = new Set(alreadyRecorded.map((b) => b.hash));
-
   const unrecordedHashes = allHashes.filter((h) => !recordedSet.has(h));
 
   let verifiedBlobs: Array<{ hash: string; sizeBytes: number }>;
@@ -627,15 +976,23 @@ export async function finalizePush(params: {
             `Uploaded blob ${hash} size (${head.sizeBytes}) does not match declared size (${declaredSize})`
           );
         }
+
+        const expectedChecksumBase64 = sha256HexToBase64(hash);
+        if (head.checksumSha256 !== expectedChecksumBase64) {
+          throw ApiError.badRequest(
+            "BLOB_CHECKSUM_MISMATCH",
+            `Uploaded blob ${hash} SHA-256 checksum verification failed`
+          );
+        }
+
         return { hash, sizeBytes: head.sizeBytes };
       })
     );
   } catch (err) {
-    await releaseUncommittedReservation();
+    await releaseUncommittedSession(true);
     throw err;
   }
 
-  // Reconcile quota reservation cleanly before recording RepoBlobs
   const verifiedTotalBytes = verifiedBlobs.reduce((sum, b) => sum + b.sizeBytes, 0);
   const delta = verifiedTotalBytes - initialReserved;
   if (delta > 0) {
@@ -646,14 +1003,13 @@ export async function finalizePush(params: {
         additionalBytes: delta,
       });
     } catch (err) {
-      await releaseUncommittedReservation();
+      await releaseUncommittedSession(true);
       throw err;
     }
   } else if (delta < 0) {
     await releaseRepoStorageBytes(repoId, repoOwnerId, -delta);
   }
 
-  // Record RepoBlob entries atomically and track only newly inserted entries for rollback safety on 409
   const newlyInsertedHashes: string[] = [];
   let dupSkippedBytes = 0;
 
@@ -664,7 +1020,6 @@ export async function finalizePush(params: {
       { upsert: true, returnDocument: "after", includeResultMetadata: true }
     );
     if (res.lastErrorObject?.updatedExisting) {
-      // Another concurrent push already persisted and accounted for this blob
       dupSkippedBytes += blob.sizeBytes;
     } else {
       newlyInsertedHashes.push(blob.hash);
@@ -688,7 +1043,6 @@ export async function finalizePush(params: {
       newHead: params.input.newHead,
     });
   } catch (err) {
-    // Non-fast-forward or protected branch lost the CAS race: roll back newly inserted blob records & quota
     if (newlyInsertedHashes.length > 0) {
       await RepoBlobModel.deleteMany({
         repo: repoId,
@@ -698,14 +1052,31 @@ export async function finalizePush(params: {
     if (accountedBytes > 0) {
       await releaseRepoStorageBytes(repoId, repoOwnerId, accountedBytes);
     }
-    if (claimedSession) {
-      await PushSessionModel.updateOne(
-        { _id: claimedSession._id },
-        { $set: { status: "released", finalizedAt: null } }
-      );
-    }
+    await PushSessionModel.updateOne(
+      { _id: session._id },
+      { $set: { status: "released", finalizedAt: null } }
+    );
+    await deleteUnrecordedSessionBlobs(repoId, sessionUnrecorded, storage);
     throw err;
   }
+
+  const result: PushFinalizeResult = {
+    branch: updatedBranch.name,
+    head: updatedBranch.head,
+    commitsCount: verifiedCommits.length,
+    addedBytes: accountedBytes,
+  };
+
+  await PushSessionModel.updateOne(
+    { _id: session._id },
+    {
+      $set: {
+        status: "finalized",
+        finalizedAt: new Date(),
+        finalizedResult: result,
+      },
+    }
+  );
 
   await recordAuditLog({
     actor: params.actorId,
@@ -715,12 +1086,7 @@ export async function finalizePush(params: {
     userAgent: params.meta?.userAgent,
   });
 
-  return {
-    branch: updatedBranch.name,
-    head: updatedBranch.head,
-    commitsCount: verifiedCommits.length,
-    addedBytes: accountedBytes,
-  };
+  return result;
 }
 
 function collectReachableAncestors(
@@ -779,7 +1145,6 @@ function sortCommitsTopologically(
     }
 
     if (currentState === "visiting") {
-      // Defensive cycle break
       state.set(frame.hash, "visited");
       ordered.push(commit);
       continue;
@@ -788,7 +1153,6 @@ function sortCommitsTopologically(
     state.set(frame.hash, "visiting");
     stack.push({ hash: frame.hash, expanded: true });
 
-    // Push parents in reverse order so first parent is visited first (clean parent-before-child ordering)
     for (let i = commit.parents.length - 1; i >= 0; i--) {
       const parentHash = commit.parents[i]!;
       if (!excludedAncestors.has(parentHash) && state.get(parentHash) !== "visited") {

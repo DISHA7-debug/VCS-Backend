@@ -1,14 +1,18 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import {
   S3StorageProvider,
   assertValidBlobKey,
+  assertValidRepoObjectsPrefix,
   buildBlobObjectKey,
+  buildRepoObjectsPrefix,
   buildS3ClientConfig,
   resolvePresignedExpiry,
   type S3ClientLike,
@@ -150,5 +154,45 @@ describe("Task 1.10 (Unit): StorageProvider key builder, expiry caps, and S3Stor
     await expect(
       provider.getPresignedPutUrl(key, { contentLength: -1 })
     ).rejects.toThrow();
+  });
+
+  it("validates repo object prefixes and paginates listKeys and batched deletePrefix", async () => {
+    const prefix = buildRepoObjectsPrefix(VALID_REPO_ID);
+    expect(prefix).toBe(`repos/${VALID_REPO_ID}/objects/`);
+    expect(assertValidRepoObjectsPrefix(prefix)).toBe(prefix);
+
+    for (const bad of ["", "repos/", `repos/${VALID_REPO_ID}/`, "../etc/", `${prefix}extra`]) {
+      expect(() => assertValidRepoObjectsPrefix(bad)).toThrow();
+    }
+
+    const send = vi.fn<S3ClientLike["send"]>();
+    const provider = new S3StorageProvider(
+      { bucket: "unit-bucket", region: "us-east-1" },
+      { client: { send } }
+    );
+
+    const k1 = `${prefix}${"a".repeat(64)}`;
+    const k2 = `${prefix}${"b".repeat(64)}`;
+    send
+      .mockResolvedValueOnce({
+        Contents: [{ Key: k1 }],
+        IsTruncated: true,
+        NextContinuationToken: "tok-1",
+      })
+      .mockResolvedValueOnce({
+        Contents: [{ Key: k2 }],
+        IsTruncated: false,
+      })
+      .mockResolvedValueOnce({ Errors: [] });
+
+    const deleted = await provider.deletePrefix(prefix);
+    expect(deleted).toBe(2);
+    expect(send.mock.calls[0]?.[0]).toBeInstanceOf(ListObjectsV2Command);
+    expect(send.mock.calls[1]?.[0]).toBeInstanceOf(ListObjectsV2Command);
+    expect(send.mock.calls[2]?.[0]).toBeInstanceOf(DeleteObjectsCommand);
+    expect((send.mock.calls[2]?.[0] as DeleteObjectsCommand).input.Delete?.Objects).toEqual([
+      { Key: k1 },
+      { Key: k2 },
+    ]);
   });
 });

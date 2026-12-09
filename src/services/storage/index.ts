@@ -4,9 +4,12 @@ import type { StorageProvider } from "./StorageProvider";
 export {
   BLOB_KEY_REGEX,
   OBJECT_ID_HEX_REGEX,
+  REPO_OBJECTS_PREFIX_REGEX,
   SHA256_HEX_REGEX,
   assertValidBlobKey,
+  assertValidRepoObjectsPrefix,
   buildBlobObjectKey,
+  buildRepoObjectsPrefix,
   resolvePresignedExpiry,
   sha256HexToBase64,
   type PresignedGetOptions,

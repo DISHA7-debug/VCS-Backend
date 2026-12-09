@@ -55,6 +55,7 @@ export const pushInitSchema = {
     .object({
       branch: branchNameSchema,
       expectedOldHead: sha256Schema.nullable(),
+      newHead: sha256Schema.optional(),
       commits: z.array(commitPayloadSchema).min(1).max(LIMITS.MAX_COMMITS_PER_PUSH),
       blobs: z
         .array(blobSizeEntrySchema)
@@ -73,7 +74,7 @@ export const pushFinalizeSchema = {
   query: emptyQuerySchema,
   body: z
     .object({
-      pushId: objectIdSchema.optional(),
+      pushId: objectIdSchema,
       branch: branchNameSchema,
       expectedOldHead: sha256Schema.nullable(),
       newHead: sha256Schema,

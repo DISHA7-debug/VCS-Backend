@@ -39,7 +39,14 @@ describe("Task 1.10 (Integration): S3StorageProvider against MinIO", () => {
     try {
       await adminClient.send(new HeadBucketCommand({ Bucket: MINIO_BUCKET }));
     } catch {
-      await adminClient.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
+      try {
+        await adminClient.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
+      } catch (err: unknown) {
+        const code = (err as { Code?: string; name?: string })?.Code ?? (err as { name?: string })?.name;
+        if (code !== "BucketAlreadyOwnedByYou" && code !== "BucketAlreadyExists") {
+          throw err;
+        }
+      }
     }
   });
 
@@ -144,16 +151,33 @@ describe("Task 1.10 (Integration): S3StorageProvider against MinIO", () => {
     await provider.delete(key);
   });
 
-  it("supports direct put, head, and delete operations", async () => {
+  it("supports direct put, head with checksumSha256, listKeys, and batched deletePrefix", async () => {
     const payload = Buffer.from("direct-put-blob-bytes");
     const hash = crypto.createHash("sha256").update(payload).digest("hex");
-    const key = buildBlobObjectKey("6500000000000000000000ab", hash);
+    const checksumBase64 = crypto
+      .createHash("sha256")
+      .update(payload)
+      .digest("base64");
+    const repoA = "6500000000000000000000ab";
+    const repoB = "6500000000000000000000af";
+    const keyA = buildBlobObjectKey(repoA, hash);
+    const keyB = buildBlobObjectKey(repoB, hash);
 
-    await provider.put(key, payload, "text/plain");
-    const headRes = await provider.head(key);
+    await provider.put(keyA, payload, "text/plain");
+    await provider.put(keyB, payload, "text/plain");
+    const headRes = await provider.head(keyA);
     expect(headRes?.sizeBytes).toBe(payload.byteLength);
+    expect(headRes?.checksumSha256).toBe(checksumBase64);
 
-    await provider.delete(key);
-    expect(await provider.head(key)).toBeNull();
+    const listedA = await provider.listKeys(`repos/${repoA}/objects/`);
+    expect(listedA).toEqual([keyA]);
+
+    const deletedCount = await provider.deletePrefix(`repos/${repoA}/objects/`);
+    expect(deletedCount).toBe(1);
+    expect(await provider.head(keyA)).toBeNull();
+    expect(await provider.head(keyB)).not.toBeNull();
+
+    await provider.delete(keyB);
+    expect(await provider.head(keyB)).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import rateLimit from "express-rate-limit";
 import type { Request, RequestHandler, Response } from "express";
+import { LIMITS } from "../config/constants";
 
 export interface RateLimitTierOptions {
   windowMs: number;
@@ -61,9 +62,36 @@ function createAccountLoginLimiter(enabled = process.env.NODE_ENV !== "test"): R
   });
 }
 
+function createPushInitLimiter(
+  enabled = process.env.NODE_ENV !== "test"
+): RequestHandler {
+  if (!enabled) {
+    return (_req, _res, next) => next();
+  }
+
+  return rateLimit({
+    windowMs: LIMITS.PUSH_INIT_RATE_LIMIT_WINDOW_MS,
+    limit: LIMITS.PUSH_INIT_RATE_LIMIT_MAX,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    validate: { keyGeneratorIpFallback: false },
+    keyGenerator: (req: Request) => req.user?.id || req.ip || "anonymous",
+    handler: (req: Request, res: Response) => {
+      res.status(429).json({
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many push initializations, please try again later",
+          requestId: req.requestId || "unknown",
+        },
+      });
+    },
+  });
+}
+
 export function createRateLimiters(enabled = process.env.NODE_ENV !== "test") {
   return {
     strict: createTieredLimiter({ windowMs: 15 * 60 * 1000, max: 10, enabled }),
+    pushInit: createPushInitLimiter(enabled),
     accountLogin: createAccountLoginLimiter(enabled),
     medium: createTieredLimiter({ windowMs: 15 * 60 * 1000, max: 30, enabled }),
     standard: createTieredLimiter({ windowMs: 60 * 1000, max: 120, enabled }),

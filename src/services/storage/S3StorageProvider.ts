@@ -1,7 +1,10 @@
+import crypto from "node:crypto";
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
   type S3ClientConfig,
@@ -9,6 +12,7 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   assertValidBlobKey,
+  assertValidRepoObjectsPrefix,
   resolvePresignedExpiry,
   type PresignedGetOptions,
   type PresignedPutOptions,
@@ -28,6 +32,8 @@ export type S3CommandLike =
   | PutObjectCommand
   | HeadObjectCommand
   | DeleteObjectCommand
+  | DeleteObjectsCommand
+  | ListObjectsV2Command
   | GetObjectCommand;
 
 export interface S3ClientLike {
@@ -99,12 +105,14 @@ export class S3StorageProvider implements StorageProvider {
     contentType = "application/octet-stream"
   ): Promise<void> {
     const validKey = assertValidBlobKey(key);
+    const checksumSha256 = crypto.createHash("sha256").update(body).digest("base64");
     await this.client.send(
       new PutObjectCommand({
         Bucket: this.bucket,
         Key: validKey,
         Body: body,
         ContentType: contentType,
+        ChecksumSHA256: checksumSha256,
       })
     );
   }
@@ -116,17 +124,22 @@ export class S3StorageProvider implements StorageProvider {
         new HeadObjectCommand({
           Bucket: this.bucket,
           Key: validKey,
+          ChecksumMode: "ENABLED",
         })
       )) as {
         ContentLength?: number;
         ContentType?: string;
         ETag?: string;
+        ChecksumSHA256?: string;
       };
 
       return {
         sizeBytes: response.ContentLength ?? 0,
         ...(response.ContentType ? { contentType: response.ContentType } : {}),
         ...(response.ETag ? { etag: response.ETag } : {}),
+        ...(response.ChecksumSHA256
+          ? { checksumSha256: response.ChecksumSHA256 }
+          : {}),
       };
     } catch (err) {
       if (isNotFoundS3Error(err)) {
@@ -144,6 +157,65 @@ export class S3StorageProvider implements StorageProvider {
         Key: validKey,
       })
     );
+  }
+
+  async listKeys(prefix: string): Promise<string[]> {
+    const validPrefix = assertValidRepoObjectsPrefix(prefix);
+    const keys: string[] = [];
+    let continuationToken: string | undefined;
+
+    do {
+      const page = (await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: validPrefix,
+          MaxKeys: 1000,
+          ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
+        })
+      )) as {
+        Contents?: Array<{ Key?: string }>;
+        IsTruncated?: boolean;
+        NextContinuationToken?: string;
+      };
+
+      for (const obj of page.Contents ?? []) {
+        if (obj.Key) {
+          keys.push(obj.Key);
+        }
+      }
+      continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    return keys;
+  }
+
+  async deletePrefix(prefix: string): Promise<number> {
+    const validPrefix = assertValidRepoObjectsPrefix(prefix);
+    const keys = await this.listKeys(validPrefix);
+    let deletedCount = 0;
+
+    for (let i = 0; i < keys.length; i += 1000) {
+      const batch = keys.slice(i, i + 1000);
+      const res = (await this.client.send(
+        new DeleteObjectsCommand({
+          Bucket: this.bucket,
+          Delete: {
+            Objects: batch.map((Key) => ({ Key })),
+            Quiet: true,
+          },
+        })
+      )) as { Errors?: Array<{ Key?: string; Code?: string; Message?: string }> };
+
+      if (res.Errors && res.Errors.length > 0) {
+        const first = res.Errors[0]!;
+        throw new Error(
+          `Failed deleting S3 key ${first.Key ?? "unknown"}: ${first.Message ?? first.Code ?? "UnknownError"}`
+        );
+      }
+      deletedCount += batch.length;
+    }
+
+    return deletedCount;
   }
 
   async getPresignedPutUrl(
