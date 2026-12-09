@@ -5,13 +5,29 @@ const Issue = require("../models/issueModel");
 
 async function createIssue(req, res) {
   const { title, description } = req.body;
-  const { id } = req.params;
+  const repoId = req.params.id || req.body.repoId || req.body.repository;
 
   try {
+    if (!repoId || !mongoose.Types.ObjectId.isValid(repoId)) {
+      return res.status(400).json({ error: "Valid repository ID is required!" });
+    }
+    if (!title) {
+      return res.status(400).json({ error: "Issue title is required!" });
+    }
+
+    const repo = await Repository.findById(repoId);
+    if (
+      !repo ||
+      (!repo.visibility && String(repo.owner) !== String(req.user.id))
+    ) {
+      return res.status(404).json({ error: "Repository not found!" });
+    }
+
     const issue = new Issue({
       title,
-      description,
-      repository: id,
+      description: description || "",
+      repository: repo._id,
+      author: req.user.id,
     });
 
     await issue.save();
@@ -27,19 +43,38 @@ async function updateIssueById(req, res) {
   const { id } = req.params;
   const { title, description, status } = req.body;
   try {
-    const issue = await Issue.findById(id);
-
-    if (!issue) {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({ error: "Issue not found!" });
     }
 
-    issue.title = title;
-    issue.description = description;
-    issue.status = status;
+    const issue = await Issue.findById(id).populate(
+      "repository",
+      "owner visibility"
+    );
+
+    if (!issue || !issue.repository) {
+      return res.status(404).json({ error: "Issue not found!" });
+    }
+
+    const isRepoOwner =
+      String(issue.repository.owner) === String(req.user.id);
+    const isAuthor =
+      Boolean(issue.author) && String(issue.author) === String(req.user.id);
+
+    if (!issue.repository.visibility && !isRepoOwner) {
+      return res.status(404).json({ error: "Issue not found!" });
+    }
+    if (!isRepoOwner && !isAuthor) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+
+    if (title !== undefined) issue.title = title;
+    if (description !== undefined) issue.description = description;
+    if (status !== undefined) issue.status = status;
 
     await issue.save();
 
-    res.json(issue, { message: "Issue updated" });
+    res.json({ message: "Issue updated", issue });
   } catch (err) {
     console.error("Error during issue updation : ", err.message);
     res.status(500).send("Server error");
@@ -50,11 +85,32 @@ async function deleteIssueById(req, res) {
   const { id } = req.params;
 
   try {
-    const issue = Issue.findByIdAndDelete(id);
-
-    if (!issue) {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({ error: "Issue not found!" });
     }
+
+    const issue = await Issue.findById(id).populate(
+      "repository",
+      "owner visibility"
+    );
+
+    if (!issue || !issue.repository) {
+      return res.status(404).json({ error: "Issue not found!" });
+    }
+
+    const isRepoOwner =
+      String(issue.repository.owner) === String(req.user.id);
+    const isAuthor =
+      Boolean(issue.author) && String(issue.author) === String(req.user.id);
+
+    if (!issue.repository.visibility && !isRepoOwner) {
+      return res.status(404).json({ error: "Issue not found!" });
+    }
+    if (!isRepoOwner && !isAuthor) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+
+    await issue.deleteOne();
     res.json({ message: "Issue deleted" });
   } catch (err) {
     console.error("Error during issue deletion : ", err.message);
