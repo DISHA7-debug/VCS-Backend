@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 
 export default [
   {
-    ignores: ["dist/**", "packages/*/dist/**", "node_modules/**", "coverage/**", "cli/**"],
+    ignores: ["dist/**", "packages/*/dist/**", "cli/dist/**", "cli/node_modules/**", "node_modules/**", "coverage/**"],
   },
   js.configs.recommended,
   security.configs.recommended,
@@ -37,9 +37,15 @@ export default [
     },
   },
   {
-    files: ["eslint.config.mjs", "vitest.config.mts"],
+    files: ["eslint.config.mjs", "vitest.config.mts", "cli/scripts/*.mjs"],
     languageOptions: {
       sourceType: "module",
+    },
+  },
+  {
+    files: ["cli/**/*.ts", "cli/scripts/*.mjs"],
+    rules: {
+      "security/detect-non-literal-fs-filename": "off",
     },
   },
 ];

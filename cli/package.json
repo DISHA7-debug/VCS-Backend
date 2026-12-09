@@ -1,22 +1,25 @@
 {
-  "name": "reposphere-cli",
-  "version": "0.1.0",
-  "private": true,
-  "description": "RepoSphere command-line client (legacy yargs implementation; rewritten in Phase 2)",
-  "main": "index.js",
+  "name": "reposphere",
+  "version": "1.0.0",
+  "description": "RepoSphere command-line VCS client",
+  "license": "ISC",
+  "main": "dist/cli.js",
   "bin": {
-    "reposphere": "index.js"
+    "reposphere": "dist/cli.js"
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "engines": {
     "node": ">=26.14.0 <27"
   },
   "scripts": {
-    "start": "node index.js"
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "aws-sdk": "^2.1693.0",
-    "dotenv": "^17.2.3",
-    "uuid": "^13.0.0",
-    "yargs": "^18.0.0"
+  "dependencies": {},
+  "devDependencies": {
+    "@reposphere/core": "*"
   }
 }

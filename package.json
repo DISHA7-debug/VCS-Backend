@@ -4,7 +4,8 @@
   "private": true,
   "main": "dist/src/server.js",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "cli"
   ],
   "engines": {
     "node": ">=26.14.0 <27"
@@ -14,18 +15,18 @@
     "start": "node dist/src/server.js",
     "lint": "eslint .",
     "format:check": "prettier --check \"**/*.{js,ts,mjs,json,yml,yaml}\"",
-    "typecheck": "npm -w @reposphere/core run build && tsc --noEmit && npm -w @reposphere/core run typecheck",
-    "build": "npm -w @reposphere/core run build && rm -rf dist && tsc",
-    "test": "npm -w @reposphere/core run build && vitest run"
+    "typecheck": "npm -w @reposphere/core run build && tsc --noEmit && npm -w @reposphere/core run typecheck && npm -w reposphere run typecheck",
+    "build": "npm -w @reposphere/core run build && npm -w reposphere run build && rm -rf dist && tsc",
+    "test": "npm -w @reposphere/core run build && npm -w reposphere run build && vitest run"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "@reposphere/core": "*",
     "@aws-sdk/client-s3": "^3.1187.0",
     "@aws-sdk/s3-request-presigner": "^3.1187.0",
+    "@reposphere/core": "*",
     "argon2": "^0.45.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -49,6 +50,7 @@
     "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^7.2.1",
+    "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "eslint-plugin-security": "^4.2.1",
     "globals": "^17.15.0",

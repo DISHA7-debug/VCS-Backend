@@ -193,3 +193,54 @@ curl -sS -i -X GET "$API/api/v1/repos/alice-demo/demo-private" \
 ```
 
 Expected: `403 FORBIDDEN` on public repo settings, and `404 NOT_FOUND` on the private repo.
+
+## 12. Phase 2C CLI Workflow (`login`, `init`, `add`, `commit`, `push`, `clone`, `pull`)
+
+1. Mint a `repo:write` Personal Access Token (requires a JWT access token from Step 4):
+
+```bash
+PAT_JSON=$(curl -sS -X POST "$API/api/v1/me/tokens" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"cli-demo","scopes":["repo:write"]}')
+export PAT=$(node -e 'console.log(JSON.parse(process.argv[1]).token)' "$PAT_JSON")
+```
+
+2. Build the standalone CLI bundle (`cli/dist/cli.js`) and authenticate cleanly without passing the token as a CLI flag:
+
+```bash
+npm run build
+printf '%s\n' "$PAT" | node cli/dist/cli.js login --api "$API" --token-stdin
+ls -la "${XDG_CONFIG_HOME:-$HOME/.config}/reposphere/credentials.json"   # mode must be -rw------- (0600)
+```
+
+3. Initialize a local repository, commit files, and push to `alice-demo/demo-public`:
+
+```bash
+mkdir -p /tmp/reposphere-cli-src /tmp/reposphere-cli-dst
+cd /tmp/reposphere-cli-src
+node "$OLDPWD/cli/dist/cli.js" init --remote "$API/alice-demo/demo-public"
+echo "# Hello from RepoSphere CLI" > README.md
+echo "node_modules/" > .reposphereignore
+node "$OLDPWD/cli/dist/cli.js" add .
+node "$OLDPWD/cli/dist/cli.js" status
+node "$OLDPWD/cli/dist/cli.js" commit -m "Initial CLI commit" --author-name "Alice" --author-email "alice-demo@example.com"
+node "$OLDPWD/cli/dist/cli.js" log
+node "$OLDPWD/cli/dist/cli.js" push
+```
+
+4. Clone into a fresh folder elsewhere and verify identical files, then test incremental `push` + `pull`:
+
+```bash
+node "$OLDPWD/cli/dist/cli.js" clone "$API/alice-demo/demo-public" /tmp/reposphere-cli-dst/repo
+diff -ru -x .reposphere /tmp/reposphere-cli-src /tmp/reposphere-cli-dst/repo
+
+echo "v2" >> /tmp/reposphere-cli-src/README.md
+node "$OLDPWD/cli/dist/cli.js" add README.md
+node "$OLDPWD/cli/dist/cli.js" commit -m "Update README" --author-name "Alice" --author-email "alice-demo@example.com"
+node "$OLDPWD/cli/dist/cli.js" push
+
+cd /tmp/reposphere-cli-dst/repo
+node "$OLDPWD/cli/dist/cli.js" pull
+```
+
