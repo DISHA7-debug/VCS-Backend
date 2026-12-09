@@ -9,9 +9,9 @@
     "start": "node index.js",
     "lint": "eslint .",
     "format:check": "prettier --check \"**/*.{js,ts,mjs,json,yml,yaml}\"",
-    "typecheck": "node -e \"const fs=require('fs'),cp=require('child_process'); for(const f of ['index.js','app.js','config/env.js']){cp.execFileSync(process.execPath,['--check',f],{stdio:'inherit'})}\"",
-    "build": "node --check index.js",
-    "test": "node --test test/*.test.js"
+    "typecheck": "tsc --noEmit",
+    "build": "rm -rf dist && tsc",
+    "test": "node --test test/*.test.js && vitest run"
   },
   "keywords": [],
   "author": "",
@@ -32,9 +32,20 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.11",
+    "@types/supertest": "^7.2.1",
     "eslint": "^10.16.0",
     "eslint-plugin-security": "^4.2.1",
     "globals": "^17.15.0",
-    "prettier": "^3.10.2"
+    "prettier": "^3.10.2",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
   }
 }

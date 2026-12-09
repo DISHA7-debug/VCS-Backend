@@ -1,6 +1,7 @@
 import js from "@eslint/js";
 import security from "eslint-plugin-security";
 import globals from "globals";
+import tseslint from "typescript-eslint";
 
 export default [
   {
@@ -8,6 +9,10 @@ export default [
   },
   js.configs.recommended,
   security.configs.recommended,
+  ...tseslint.configs.recommended.map((cfg) => ({
+    ...cfg,
+    files: ["**/*.ts"],
+  })),
   {
     languageOptions: {
       ecmaVersion: 2024,
@@ -22,7 +27,17 @@ export default [
     },
   },
   {
-    files: ["eslint.config.mjs"],
+    files: ["**/*.ts"],
+    languageOptions: {
+      sourceType: "module",
+    },
+    rules: {
+      "no-unused-vars": "off",
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+    },
+  },
+  {
+    files: ["eslint.config.mjs", "vitest.config.mts"],
     languageOptions: {
       sourceType: "module",
     },
