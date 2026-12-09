@@ -1,8 +1,11 @@
 {
-  "name": "reposphere",
+  "name": "@disha7-debug/reposphere",
   "version": "1.0.0",
   "description": "RepoSphere command-line VCS client",
   "license": "ISC",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "dist/cli.js",
   "bin": {
     "reposphere": "dist/cli.js"
