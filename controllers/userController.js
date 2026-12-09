@@ -108,6 +108,10 @@ async function getUserProfile(req, res) {
 
 /* -------------------- UPDATE USER -------------------- */
 async function updateUserProfile(req, res) {
+  if (!req.user || String(req.user.id) !== String(req.params.id)) {
+    return res.status(403).json({ error: "Forbidden" });
+  }
+
   const { email, password } = req.body;
 
   try {
@@ -140,6 +144,10 @@ async function updateUserProfile(req, res) {
 
 /* -------------------- DELETE USER -------------------- */
 async function deleteUserProfile(req, res) {
+  if (!req.user || String(req.user.id) !== String(req.params.id)) {
+    return res.status(403).json({ error: "Forbidden" });
+  }
+
   try {
     const result = await User.findByIdAndDelete(req.params.id);
 

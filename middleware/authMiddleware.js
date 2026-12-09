@@ -40,4 +40,17 @@ function optionalAuth(req, res, next) {
   next();
 }
 
-module.exports = { optionalAuth, extractBearerToken, verifyToken };
+/**
+ * Requires a valid Bearer JWT; rejects missing/invalid/expired tokens with 401.
+ */
+function requireAuth(req, res, next) {
+  const token = extractBearerToken(req);
+  const user = token ? verifyToken(token) : null;
+  if (!user) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  req.user = user;
+  next();
+}
+
+module.exports = { optionalAuth, requireAuth, extractBearerToken, verifyToken };

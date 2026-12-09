@@ -4,15 +4,16 @@ const User = require("../models/userModel");
 const Issue = require("../models/issueModel");
 
 async function createRepository(req, res) {
-  const { owner, name, issues, content, description, visibility } = req.body;
+  const { name, issues, content, description, visibility } = req.body;
+  const owner = req.user && req.user.id;
 
   try {
     if (!name) {
       return res.status(400).json({ error: "Repository name is required!" });
     }
 
-    if (!mongoose.Types.ObjectId.isValid(owner)) {
-      return res.status(400).json({ error: "Invalid User ID!" });
+    if (!owner || !mongoose.Types.ObjectId.isValid(owner)) {
+      return res.status(401).json({ error: "Unauthorized" });
     }
 
     const newRepository = new Repository({
@@ -131,18 +132,40 @@ async function fetchRepositoriesForCurrentUser(req, res) {
   }
 }
 
+async function findOwnedRepo(id, userId) {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return { status: 404, error: "Repository not found!" };
+  }
+  const repository = await Repository.findById(id);
+  if (!repository) {
+    return { status: 404, error: "Repository not found!" };
+  }
+  if (String(repository.owner) !== String(userId)) {
+    if (!repository.visibility) {
+      return { status: 404, error: "Repository not found!" };
+    }
+    return { status: 403, error: "Forbidden" };
+  }
+  return { repository };
+}
+
 async function updateRepositoryById(req, res) {
   const { id } = req.params;
   const { content, description } = req.body;
 
   try {
-    const repository = await Repository.findById(id);
-    if (!repository) {
-      return res.status(404).json({ error: "Repository not found!" });
+    const check = await findOwnedRepo(id, req.user.id);
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
     }
+    const { repository } = check;
 
-    repository.content.push(content);
-    repository.description = description;
+    if (content !== undefined) {
+      repository.content.push(content);
+    }
+    if (description !== undefined) {
+      repository.description = description;
+    }
 
     const updatedRepository = await repository.save();
 
@@ -160,10 +183,11 @@ async function toggleVisibilityById(req, res) {
   const { id } = req.params;
 
   try {
-    const repository = await Repository.findById(id);
-    if (!repository) {
-      return res.status(404).json({ error: "Repository not found!" });
+    const check = await findOwnedRepo(id, req.user.id);
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
     }
+    const { repository } = check;
 
     repository.visibility = !repository.visibility;
 
@@ -182,11 +206,12 @@ async function toggleVisibilityById(req, res) {
 async function deleteRepositoryById(req, res) {
   const { id } = req.params;
   try {
-    const repository = await Repository.findByIdAndDelete(id);
-    if (!repository) {
-      return res.status(404).json({ error: "Repository not found!" });
+    const check = await findOwnedRepo(id, req.user.id);
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
     }
 
+    await check.repository.deleteOne();
     res.json({ message: "Repository deleted successfully!" });
   } catch (err) {
     console.error("Error during deleting repository : ", err.message);
