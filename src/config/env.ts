@@ -55,9 +55,33 @@ export const envSchema = z.object({
     },
     z.boolean().default(true)
   ),
+
+  REPO_QUOTA_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(100 * 1024 * 1024),
+  USER_QUOTA_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(500 * 1024 * 1024),
 });
 
 export type Env = z.infer<typeof envSchema>;
+
+export const DEFAULT_REPO_QUOTA_BYTES = 100 * 1024 * 1024;
+export const DEFAULT_USER_QUOTA_BYTES = 500 * 1024 * 1024;
+
+export function getRepoQuotaBytes(): number {
+  const parsed = Number(process.env.REPO_QUOTA_BYTES);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_REPO_QUOTA_BYTES;
+}
+
+export function getUserQuotaBytes(): number {
+  const parsed = Number(process.env.USER_QUOTA_BYTES);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_USER_QUOTA_BYTES;
+}
 
 export function isVerifiedEmailRequiredForPublicRepos(): boolean {
   const raw = process.env.REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS;

@@ -50,6 +50,7 @@ const UserSchema = new Schema(
       followers: { type: Number, default: 0 },
       following: { type: Number, default: 0 },
       repos: { type: Number, default: 0 },
+      storageBytes: { type: Number, default: 0, min: 0 },
     },
     repositories: [{ type: Schema.Types.ObjectId, ref: "Repository" }],
     followedUsers: [{ type: Schema.Types.ObjectId, ref: "User" }],

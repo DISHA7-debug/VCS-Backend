@@ -1,6 +1,8 @@
 import type { Types } from "mongoose";
 import { LIMITS } from "../../config/constants";
 import { isVerifiedEmailRequiredForPublicRepos } from "../../config/env";
+import { BranchModel } from "../../db/models/Branch";
+import { CommitModel } from "../../db/models/Commit";
 import { IssueModel } from "../../db/models/Issue";
 import {
   RepositoryModel,
@@ -9,6 +11,7 @@ import {
 import { UserModel } from "../../db/models/User";
 import { type PolicyRepo } from "../../policies/repoPolicy";
 import { ApiError } from "../../utils/apiError";
+import { isMongoDuplicateKey } from "../../utils/mongo";
 import {
   buildCursorFilter,
   clampPageLimit,
@@ -18,6 +21,7 @@ import {
 import { escapeRegExp } from "../../utils/regex";
 import { recordAuditLog } from "../audit/audit.service";
 import type { SessionMeta } from "../auth/auth.service";
+import { releaseUserStorageBytes } from "../storage/quota.service";
 
 export interface SafeRepoOwnerDto {
   id: string;
@@ -34,6 +38,7 @@ export interface SafeRepoDto {
   topics: string[];
   starCount: number;
   openIssueCount: number;
+  sizeBytes: number;
   pushedAt: Date | null;
   createdAt?: Date;
   updatedAt?: Date;
@@ -94,20 +99,12 @@ export function toSafeRepoDto(
     topics: repo.topics ?? [],
     starCount: repo.starCount ?? 0,
     openIssueCount: repo.openIssueCount ?? 0,
+    sizeBytes: repo.sizeBytes ?? 0,
     pushedAt: repo.pushedAt ?? null,
     createdAt: repo.createdAt,
     updatedAt: repo.updatedAt,
     owner: ownerField,
   };
-}
-
-function isMongoDuplicateKey(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    (err as { code?: number }).code === 11000
-  );
 }
 
 async function assertUserMayPublishPublicRepo(userId: string): Promise<void> {
@@ -316,12 +313,20 @@ export async function deleteRepositoryByDoc(
   actorId: string,
   meta: SessionMeta = {}
 ): Promise<void> {
-  await IssueModel.deleteMany({ repo: repo._id });
+  const ownerId = extractObjectId(repo.owner);
+  const reclaimedBytes = repo.sizeBytes ?? 0;
+
+  await Promise.all([
+    IssueModel.deleteMany({ repo: repo._id }),
+    CommitModel.deleteMany({ repo: repo._id }),
+    BranchModel.deleteMany({ repo: repo._id }),
+  ]);
   await RepositoryModel.deleteOne({ _id: repo._id });
   await UserModel.updateOne(
-    { _id: extractObjectId(repo.owner), "counts.repos": { $gt: 0 } },
+    { _id: ownerId, "counts.repos": { $gt: 0 } },
     { $inc: { "counts.repos": -1 } }
   );
+  await releaseUserStorageBytes(ownerId, reclaimedBytes);
 
   await recordAuditLog({
     actor: actorId,
