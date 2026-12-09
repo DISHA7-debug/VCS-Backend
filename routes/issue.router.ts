@@ -7,10 +7,12 @@ import {
   emptyQuerySchema,
 } from "../src/schemas/legacy.schemas";
 
+import { authenticate } from "../src/middleware/authenticate";
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const issueController = require("../controllers/issueController");
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { optionalAuth, requireAuth } = require("../middleware/authMiddleware");
+const requireAuth = authenticate();
+const optionalAuth = authenticate({ optional: true });
 
 const issueRouter = Router();
 

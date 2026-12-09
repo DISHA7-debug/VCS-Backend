@@ -11,7 +11,7 @@ import {
 import {
   extractBearerToken,
   resolveActiveSessionUser,
-} from "./requireSessionAuth";
+} from "../../middleware/authenticate";
 import {
   REFRESH_COOKIE_NAME,
   clearRefreshCookie,
@@ -95,14 +95,14 @@ export async function logoutAllController(req: Request, res: Response): Promise<
 
 export async function listSessionsController(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
-  const userId = req.sessionUser!.id;
+  const userId = req.user!.id;
   const sessions = await listUserSessions(userId);
   res.status(200).json({ sessions });
 }
 
 export async function revokeSessionController(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
-  const userId = req.sessionUser!.id;
+  const userId = req.user!.id;
   const { familyId } = res.locals.validated!.params as { familyId: string };
   await revokeUserSession(userId, familyId, getSessionMeta(req));
   res.status(200).json({ ok: true });

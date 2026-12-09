@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import request from "supertest";
-import jwt from "jsonwebtoken";
 import { createApp } from "../src/app";
+import { UserModel } from "../src/db/models/User";
+import { signAccessToken } from "../src/modules/auth/tokens";
 
 describe("Task 1.4: zod request validation middleware", () => {
   const app = createApp();
@@ -10,15 +11,24 @@ describe("Task 1.4: zod request validation middleware", () => {
   beforeAll(() => {
     process.env.JWT_ACCESS_SECRET =
       process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    validToken = jwt.sign(
-      { id: "650000000000000000000001" },
-      process.env.JWT_ACCESS_SECRET,
-      { algorithm: "HS256", expiresIn: "15m" }
-    );
+    validToken = signAccessToken({
+      userId: "650000000000000000000001",
+      role: "user",
+      tokenVersion: 0,
+    });
+    vi.spyOn(UserModel, "findById").mockReturnValue({
+      select: () => ({
+        lean: async () => ({
+          _id: "650000000000000000000001",
+          role: "user",
+          tokenVersion: 0,
+        }),
+      }),
+    } as never);
   });
 
   afterAll(() => {
-    // no DB opened in schema validation tests
+    vi.restoreAllMocks();
   });
 
   it("rejects invalid signup payload and unknown keys with 400 VALIDATION_ERROR and details", async () => {

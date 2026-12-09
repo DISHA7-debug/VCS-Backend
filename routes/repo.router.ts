@@ -10,10 +10,12 @@ import {
   emptyBodySchema,
 } from "../src/schemas/legacy.schemas";
 
+import { authenticate } from "../src/middleware/authenticate";
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const repoController = require("../controllers/repoController");
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { optionalAuth, requireAuth } = require("../middleware/authMiddleware");
+const requireAuth = authenticate();
+const optionalAuth = authenticate({ optional: true });
 
 const repoRouter = Router();
 
