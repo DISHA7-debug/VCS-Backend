@@ -132,5 +132,23 @@ describe("Task 1.10 (Unit): StorageProvider key builder, expiry caps, and S3Stor
     await expect(
       provider.getPresignedPutUrl(key, { expiresInSeconds: 601 })
     ).rejects.toThrow();
+
+    // presigned PUT with signed ContentLength and ChecksumSHA256
+    const signedPutUrl = await provider.getPresignedPutUrl(key, {
+      contentLength: 42,
+      checksumSha256Base64: Buffer.from(VALID_HASH, "hex").toString("base64"),
+    });
+    expect(signedPutUrl).toContain(key);
+    const signedPutCmd = signUrl.mock.calls[2]?.[1] as PutObjectCommand;
+    expect(signedPutCmd.input).toMatchObject({
+      Bucket: "unit-bucket",
+      Key: key,
+      ContentLength: 42,
+      ChecksumSHA256: Buffer.from(VALID_HASH, "hex").toString("base64"),
+    });
+
+    await expect(
+      provider.getPresignedPutUrl(key, { contentLength: -1 })
+    ).rejects.toThrow();
   });
 });

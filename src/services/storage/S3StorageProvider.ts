@@ -153,12 +153,25 @@ export class S3StorageProvider implements StorageProvider {
     const validKey = assertValidBlobKey(key);
     const expiresIn = resolvePresignedExpiry(options.expiresInSeconds);
 
+    if (
+      options.contentLength !== undefined &&
+      (!Number.isInteger(options.contentLength) || options.contentLength < 0)
+    ) {
+      throw new Error("contentLength must be a non-negative integer");
+    }
+
     return this.signUrl(
       this.client as S3Client,
       new PutObjectCommand({
         Bucket: this.bucket,
         Key: validKey,
         ...(options.contentType ? { ContentType: options.contentType } : {}),
+        ...(options.contentLength !== undefined
+          ? { ContentLength: options.contentLength }
+          : {}),
+        ...(options.checksumSha256Base64
+          ? { ChecksumSHA256: options.checksumSha256Base64 }
+          : {}),
       }),
       { expiresIn }
     );

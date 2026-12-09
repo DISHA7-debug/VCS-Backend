@@ -15,6 +15,8 @@ export interface StorageObjectHead {
 export interface PresignedPutOptions {
   expiresInSeconds?: number;
   contentType?: string;
+  contentLength?: number;
+  checksumSha256Base64?: string;
 }
 
 export interface PresignedGetOptions {
@@ -79,4 +81,14 @@ export function resolvePresignedExpiry(expiresInSeconds?: number): number {
     );
   }
   return expiresInSeconds;
+}
+
+export function sha256HexToBase64(hash: string): string {
+  if (typeof hash !== "string" || !SHA256_HEX_REGEX.test(hash)) {
+    throw ApiError.badRequest(
+      "INVALID_BLOB_HASH",
+      "Blob hash must be a 64-character lowercase SHA-256 hex digest"
+    );
+  }
+  return Buffer.from(hash, "hex").toString("base64");
 }
