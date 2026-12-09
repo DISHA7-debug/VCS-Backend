@@ -2,8 +2,7 @@ const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
 const mongoose = require("mongoose");
-const bodyParser = require("body-parser");
-const http = require("http");
+const http = require("node:http");
 const { Server } = require("socket.io");
 const yargs = require("yargs");
 const { hideBin } = require("yargs/helpers");
@@ -46,8 +45,7 @@ function startServer() {
   const PORT = env.PORT;
 
   // ✅ Middleware
-  app.use(bodyParser.json());
-  app.use(express.json());
+  app.use(express.json({ limit: "1mb" }));
 
   // ✅ CORS FIX (works with Amplify)
   app.use(cors({ origin: "*" }));
