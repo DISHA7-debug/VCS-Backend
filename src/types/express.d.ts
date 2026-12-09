@@ -2,7 +2,7 @@ import "express";
 
 declare module "express-serve-static-core" {
   interface Request {
-    id?: string;
+    requestId?: string;
     user?: {
       id: string;
       role?: "user" | "admin";

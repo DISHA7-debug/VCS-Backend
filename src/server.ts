@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 import http from "node:http";
 import { getEnv } from "./config/env";
+import { logger } from "./config/logger";
 import { connectDatabase, disconnectDatabase } from "./db/connection";
 import { createApp } from "./app";
 
@@ -11,7 +12,7 @@ async function startServer(): Promise<void> {
   try {
     env = getEnv();
   } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
     process.exit(1);
   }
 
@@ -21,17 +22,20 @@ async function startServer(): Promise<void> {
   // Socket.IO intentionally disabled until Phase 3.5 (authenticated handshake + room derivation)
   try {
     await connectDatabase(env.MONGODB_URI);
-    console.log("MongoDB connected!");
+    logger.info("MongoDB connected");
   } catch (err) {
-    console.error("MongoDB connection failed:", err instanceof Error ? err.message : err);
+    logger.error(
+      { err: err instanceof Error ? err.message : String(err) },
+      "MongoDB connection failed"
+    );
   }
 
   httpServer.listen(env.PORT, () => {
-    console.log(`Server is running on PORT ${env.PORT}`);
+    logger.info({ port: env.PORT }, "Server listening");
   });
 
   const shutdown = (signal: string) => {
-    console.log(`Received ${signal}, shutting down gracefully...`);
+    logger.info({ signal }, "Shutting down gracefully");
     httpServer.close(async () => {
       await disconnectDatabase();
       process.exit(0);
