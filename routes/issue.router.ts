@@ -8,9 +8,8 @@ import {
 } from "../src/schemas/legacy.schemas";
 
 import { authenticate } from "../src/middleware/authenticate";
+import * as issueController from "../controllers/issueController";
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const issueController = require("../controllers/issueController");
 const requireAuth = authenticate();
 const optionalAuth = authenticate({ optional: true });
 

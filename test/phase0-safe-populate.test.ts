@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { startTestContext, type TestContext } from "./helpers/testServer";
 
 import { UserModel as User } from "../src/db/models/User";
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const Repository = require("../models/repoModel");
+import { RepositoryModel as Repository } from "../src/db/models/Repository";
 
 describe("Phase 0.1: safe populate, password select:false, and email stripping", () => {
   let ctx: TestContext;

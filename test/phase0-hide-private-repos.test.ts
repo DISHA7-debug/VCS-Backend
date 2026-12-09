@@ -3,10 +3,8 @@ import assert from "node:assert/strict";
 import { startTestContext, type TestContext } from "./helpers/testServer";
 
 import { UserModel as User } from "../src/db/models/User";
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const Repository = require("../models/repoModel");
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const Issue = require("../models/issueModel");
+import { RepositoryModel as Repository } from "../src/db/models/Repository";
+import { IssueModel as Issue } from "../src/db/models/Issue";
 
 describe("Phase 0.2: private repository visibility filtering (optionalAuth + 404)", () => {
   let ctx: TestContext;
@@ -146,13 +144,16 @@ describe("Phase 0.2: private repository visibility filtering (optionalAuth + 404
 
     const privRepo = await Repository.create({
       name: "secret-repo",
-      visibility: false,
+      nameLower: "secret-repo",
+      visibility: "private",
       owner: aliceBody.userId,
     });
     const privIssue = await Issue.create({
+      repo: privRepo._id,
+      number: 1,
       title: "Secret bug",
-      description: "Private issue details",
-      repository: privRepo._id,
+      body: "Private issue details",
+      author: aliceBody.userId,
     });
 
     const anonIssues = await ctx.request("GET", "/issue/all");
