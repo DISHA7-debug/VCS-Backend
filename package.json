@@ -1,7 +1,11 @@
 {
   "name": "backend",
   "version": "1.0.0",
+  "private": true,
   "main": "dist/src/server.js",
+  "workspaces": [
+    "packages/*"
+  ],
   "engines": {
     "node": ">=26.14.0 <27"
   },
@@ -10,15 +14,16 @@
     "start": "node dist/src/server.js",
     "lint": "eslint .",
     "format:check": "prettier --check \"**/*.{js,ts,mjs,json,yml,yaml}\"",
-    "typecheck": "tsc --noEmit",
-    "build": "rm -rf dist && tsc",
-    "test": "vitest run"
+    "typecheck": "npm -w @reposphere/core run build && tsc --noEmit && npm -w @reposphere/core run typecheck",
+    "build": "npm -w @reposphere/core run build && rm -rf dist && tsc",
+    "test": "npm -w @reposphere/core run build && vitest run"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@reposphere/core": "*",
     "@aws-sdk/client-s3": "^3.1187.0",
     "@aws-sdk/s3-request-presigner": "^3.1187.0",
     "argon2": "^0.45.2",

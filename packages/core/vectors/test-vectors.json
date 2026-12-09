@@ -1,0 +1,121 @@
+{
+  "blobs": [
+    {
+      "name": "empty",
+      "utf8": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "hello",
+      "utf8": "hello reposphere\n",
+      "sha256": "0d0621be02e4bac0222b1b333cd7e582f87a26b4bb05f92d1804b3554b5b2966"
+    },
+    {
+      "name": "bin",
+      "utf8": "abc\n123",
+      "sha256": "ab9c7f3dc9df904e527dbf7ce8da91d55115765069977afe23db4f111ac97821"
+    }
+  ],
+  "trees": [
+    {
+      "name": "multi_entry_unsorted",
+      "entries": [
+        {
+          "path": "src/index.ts",
+          "blob": "0d0621be02e4bac0222b1b333cd7e582f87a26b4bb05f92d1804b3554b5b2966",
+          "size": 17,
+          "mode": "100644"
+        },
+        {
+          "path": "README.md",
+          "blob": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "100644"
+        },
+        {
+          "path": "scripts/build.sh",
+          "blob": "ab9c7f3dc9df904e527dbf7ce8da91d55115765069977afe23db4f111ac97821",
+          "size": 7,
+          "mode": "100755"
+        }
+      ],
+      "canonicalPayload": "100644 README.md e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n100755 scripts/build.sh ab9c7f3dc9df904e527dbf7ce8da91d55115765069977afe23db4f111ac97821\n100644 src/index.ts 0d0621be02e4bac0222b1b333cd7e582f87a26b4bb05f92d1804b3554b5b2966",
+      "treeHash": "0ca1e6401bf8d35c2b40cd2342cf769e9ffe73fdf01d540b5190bfeedb0881fd"
+    }
+  ],
+  "commits": [
+    {
+      "name": "root_commit",
+      "input": {
+        "treeHash": "0ca1e6401bf8d35c2b40cd2342cf769e9ffe73fdf01d540b5190bfeedb0881fd",
+        "parents": [],
+        "authorName": "Alice",
+        "authorEmail": "alice@example.com",
+        "timestampSeconds": 1765300000,
+        "message": "Initial commit"
+      },
+      "canonicalPayload": "tree 0ca1e6401bf8d35c2b40cd2342cf769e9ffe73fdf01d540b5190bfeedb0881fd\nauthor Alice <alice@example.com> 1765300000\n\nInitial commit",
+      "commitHash": "6d8ba6a61c90b18c922648de54efc2c5d04d1b0638e3868e76180a6c799d90a2"
+    },
+    {
+      "name": "child_commit",
+      "input": {
+        "treeHash": "0ca1e6401bf8d35c2b40cd2342cf769e9ffe73fdf01d540b5190bfeedb0881fd",
+        "parents": [
+          "6d8ba6a61c90b18c922648de54efc2c5d04d1b0638e3868e76180a6c799d90a2"
+        ],
+        "authorName": "Alice",
+        "authorEmail": "alice@example.com",
+        "timestampSeconds": 1765300100,
+        "message": "Second commit"
+      },
+      "canonicalPayload": "tree 0ca1e6401bf8d35c2b40cd2342cf769e9ffe73fdf01d540b5190bfeedb0881fd\nparent 6d8ba6a61c90b18c922648de54efc2c5d04d1b0638e3868e76180a6c799d90a2\nauthor Alice <alice@example.com> 1765300100\n\nSecond commit",
+      "commitHash": "1c8f2c88950916087274583d7f65a4758446d3d8d96c49bcd492683cc6336516"
+    },
+    {
+      "name": "merge_commit",
+      "input": {
+        "treeHash": "0ca1e6401bf8d35c2b40cd2342cf769e9ffe73fdf01d540b5190bfeedb0881fd",
+        "parents": [
+          "6d8ba6a61c90b18c922648de54efc2c5d04d1b0638e3868e76180a6c799d90a2",
+          "1c8f2c88950916087274583d7f65a4758446d3d8d96c49bcd492683cc6336516"
+        ],
+        "authorName": "Bob",
+        "authorEmail": "bob@example.com",
+        "timestampSeconds": 1765300200,
+        "message": "Merge branch feature"
+      },
+      "canonicalPayload": "tree 0ca1e6401bf8d35c2b40cd2342cf769e9ffe73fdf01d540b5190bfeedb0881fd\nparent 6d8ba6a61c90b18c922648de54efc2c5d04d1b0638e3868e76180a6c799d90a2\nparent 1c8f2c88950916087274583d7f65a4758446d3d8d96c49bcd492683cc6336516\nauthor Bob <bob@example.com> 1765300200\n\nMerge branch feature",
+      "commitHash": "d34c49249b6a4558dc3b7aea9236c0aa09e7260a5e16a9f5f834c598b8f4630d"
+    }
+  ],
+  "paths": {
+    "valid": [
+      "README.md",
+      "src/index.ts",
+      "packages/core/src/hash.ts",
+      "a/b/.hidden-file",
+      "dir.v1/file-name_1.ts"
+    ],
+    "invalid": [
+      "",
+      "/",
+      "/abs/path",
+      "trailing/",
+      "a//b",
+      "./rel",
+      "a/./b",
+      "..",
+      "../escape",
+      "a/../b",
+      "win\\slash",
+      "nul\u0000byte",
+      "line\nbreak",
+      ".reposphere",
+      ".reposphere/HEAD",
+      "a/.reposphere/config",
+      ".REPOSPHERE/x",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+  }
+}
