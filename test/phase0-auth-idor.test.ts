@@ -2,8 +2,7 @@ import { describe, it, beforeAll, afterAll, beforeEach } from "vitest";
 import assert from "node:assert/strict";
 import { startTestContext, type TestContext } from "./helpers/testServer";
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const User = require("../models/userModel");
+import { UserModel as User } from "../src/db/models/User";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Repository = require("../models/repoModel");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
