@@ -1,31 +1,16 @@
 const dotenv = require("dotenv");
 const mongoose = require("mongoose");
 const http = require("node:http");
-const { Server } = require("socket.io");
-const yargs = require("yargs");
-const { hideBin } = require("yargs/helpers");
 
 const { createApp } = require("./app");
-
-// ✅ IMPORTANT: put this on TOP before yargs runs
-let serverStarted = false;
-
-// CLI controllers
-const { initRepo } = require("./controllers/init");
-const { addRepo } = require("./controllers/add");
-const { commitRepo } = require("./controllers/commit");
-const { pushRepo } = require("./controllers/push");
-const { pullRepo } = require("./controllers/pull");
-const { revertRepo } = require("./controllers/revert");
 const { getEnv } = require("./config/env");
 
 dotenv.config({ quiet: true });
 
-/* -------------------- SERVER -------------------- */
+let serverStarted = false;
 
 function startServer() {
   if (serverStarted) {
-    console.log("⚠️ Server already started, skipping duplicate start...");
     return;
   }
 
@@ -41,32 +26,9 @@ function startServer() {
 
   const app = createApp();
   const PORT = env.PORT;
-
-  // ✅ Create server
   const httpServer = http.createServer(app);
 
-  // ✅ Socket.io
-  const io = new Server(httpServer, {
-    cors: {
-      origin: "*",
-      methods: ["GET", "POST", "OPTIONS"],
-    },
-  });
-
-  io.on("connection", (socket) => {
-    console.log("✅ Socket connected:", socket.id);
-
-    socket.on("joinRoom", (userID) => {
-      socket.join(userID);
-      console.log(`User joined room: ${userID}`);
-    });
-
-    socket.on("disconnect", () => {
-      console.log("❌ Socket disconnected:", socket.id);
-    });
-  });
-
-  // ✅ MongoDB (don't crash server)
+  // Socket.IO intentionally disabled until Phase 3.5 (authenticated handshake + room derivation)
   mongoose
     .connect(env.MONGODB_URI)
     .then(() => console.log("MongoDB connected!"))
@@ -74,55 +36,9 @@ function startServer() {
       console.error("MongoDB connection failed:", err.message);
     });
 
-  mongoose.connection.once("open", () => {
-    console.log("CRUD operations called");
-  });
-
-  // ✅ Listen
   httpServer.listen(PORT, () => {
     console.log(`Server is running on PORT ${PORT}`);
   });
 }
 
-/* -------------------- YARGS COMMANDS -------------------- */
-
-yargs(hideBin(process.argv))
-  .command("start", "Starts the server", {}, startServer)
-  .command("init", "Initialise a new repository", {}, initRepo)
-  .command(
-    "add <file>",
-    "Add a file to the repository",
-    (yargs) => {
-      yargs.positional("file", {
-        describe: "File to add",
-        type: "string",
-      });
-    },
-    (argv) => addRepo(argv.file)
-  )
-  .command(
-    "commit <message>",
-    "Commit staged files",
-    (yargs) => {
-      yargs.positional("message", {
-        describe: "Commit message",
-        type: "string",
-      });
-    },
-    (argv) => commitRepo(argv.message)
-  )
-  .command("push", "Push commits to S3", {}, pushRepo)
-  .command("pull", "Pull commits from S3", {}, pullRepo)
-  .command(
-    "revert <commitID>",
-    "Revert to a commit",
-    (yargs) => {
-      yargs.positional("commitID", {
-        describe: "Commit ID",
-        type: "string",
-      });
-    },
-    (argv) => revertRepo(argv.commitID)
-  )
-  .demandCommand(1)
-  .help().argv;
+startServer();
