@@ -16,7 +16,10 @@ async function startServer(): Promise<void> {
     process.exit(1);
   }
 
-  const app = createApp();
+  const app = createApp({
+    corsOrigins: env.CORS_ORIGINS,
+    nodeEnv: env.NODE_ENV,
+  });
   const httpServer = http.createServer(app);
 
   // Socket.IO intentionally disabled until Phase 3.5 (authenticated handshake + room derivation)
