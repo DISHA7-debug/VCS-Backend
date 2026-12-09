@@ -152,7 +152,14 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
     try {
       await adminClient.send(new HeadBucketCommand({ Bucket: MINIO_BUCKET }));
     } catch {
-      await adminClient.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
+      try {
+        await adminClient.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
+      } catch (err: unknown) {
+        const code = (err as { Code?: string; name?: string })?.Code ?? (err as { name?: string })?.name;
+        if (code !== "BucketAlreadyOwnedByYou" && code !== "BucketAlreadyExists") {
+          throw err;
+        }
+      }
     }
 
     await mongoose.connect(`${TEST_MONGO_URI}_pushpull`);
