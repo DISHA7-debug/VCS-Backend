@@ -1,0 +1,5 @@
+title = "RepoSphere Gitleaks Configuration"
+
+[allowlist]
+description = "Allowlist verified non-secret test fixture false positive in commit f3683e26"
+commits = ["f3683e2615e443805623f919699f46025075650b"]

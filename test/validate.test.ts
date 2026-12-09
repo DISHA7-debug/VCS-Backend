@@ -9,7 +9,7 @@ describe("Task 1.4: zod request validation middleware", () => {
 
   beforeAll(() => {
     process.env.JWT_ACCESS_SECRET =
-      process.env.JWT_ACCESS_SECRET || "0123456789abcdef0123456789abcdef";
+      process.env.JWT_ACCESS_SECRET || "x".repeat(32);
     validToken = jwt.sign(
       { id: "650000000000000000000001" },
       process.env.JWT_ACCESS_SECRET,
