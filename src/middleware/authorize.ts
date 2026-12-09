@@ -1,12 +1,13 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
+import type { PatScope } from "../db/models/PersonalAccessToken";
 import {
   can,
   type PolicyIssue,
   type PolicyRepo,
-  type PolicyUser,
   type RepoAction,
 } from "../policies/repoPolicy";
 import { ApiError } from "../utils/apiError";
+import { assertPatScope, type AuthenticatedUser } from "./authenticate";
 
 declare module "express-serve-static-core" {
   interface Request {
@@ -15,8 +16,12 @@ declare module "express-serve-static-core" {
   }
 }
 
+function requiredScopeForRepoAction(action: RepoAction): PatScope {
+  return action === "repo:view" ? "repo:read" : "repo:write";
+}
+
 export function assertRepoPermission(
-  user: PolicyUser | null | undefined,
+  user: AuthenticatedUser | null | undefined,
   action: RepoAction,
   repo: PolicyRepo,
   issue?: PolicyIssue | null
@@ -24,10 +29,16 @@ export function assertRepoPermission(
   if (!can(user, "repo:view", repo)) {
     throw ApiError.notFound("Repository not found", "NOT_FOUND");
   }
-  if (!can(user, action, repo, issue)) {
-    if (!user) {
+  if (!user) {
+    if (!can(null, action, repo, issue)) {
       throw ApiError.unauthorized("Authentication required", "UNAUTHORIZED");
     }
+    return;
+  }
+
+  assertPatScope(user, requiredScopeForRepoAction(action));
+
+  if (!can(user, action, repo, issue)) {
     throw ApiError.forbidden(
       "You do not have permission to perform this action",
       "FORBIDDEN"

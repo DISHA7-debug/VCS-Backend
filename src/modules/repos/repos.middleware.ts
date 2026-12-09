@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import type { RepositoryDocument } from "../../db/models/Repository";
+import { hasPatScope } from "../../middleware/authenticate";
 import { can } from "../../policies/repoPolicy";
 import { ApiError } from "../../utils/apiError";
 import { findRepoDocByOwnerAndName, toPolicyRepo } from "./repos.service";
@@ -24,7 +25,10 @@ export async function loadRepoByOwnerAndName(
   }
 
   const policyRepo = toPolicyRepo(doc);
-  if (!can(req.user, "repo:view", policyRepo)) {
+  if (
+    !can(req.user, "repo:view", policyRepo) ||
+    (doc.visibility === "private" && !hasPatScope(req.user, "repo:read"))
+  ) {
     next(ApiError.notFound("Repository not found", "NOT_FOUND"));
     return;
   }
