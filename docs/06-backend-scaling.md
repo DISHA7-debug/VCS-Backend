@@ -159,3 +159,6 @@ Targets to try to meet on a small instance: p95 below 200 ms for cached reads an
 - [ ] Metrics, structured logs, Sentry in place
 - [ ] k6 scripts and before/after report committed
 - [ ] Graceful shutdown and health/readiness endpoints tested
+
+### Backlog (Phase 4)
+- **`authenticate` `tokenVersion` cache:** Currently `authenticate()` queries MongoDB (`UserModel.findById`) on every authenticated request to check `user.tokenVersion`. In Phase 4, add a short-TTL Redis cache (e.g., `auth:tokenver:{userId}`) with explicit invalidation on password change, `logout-all`, and password reset (falling back cleanly to MongoDB if Redis is unavailable).

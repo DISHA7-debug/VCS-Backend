@@ -102,6 +102,11 @@ export async function registerUser(
   const existingByEmail = await UserModel.findOne({ email: normalizedEmail });
   if (existingByEmail) {
     await verifyDummyPassword(input.password);
+    await getMailSender().send({
+      to: existingByEmail.email,
+      subject: "RepoSphere registration attempt with your email",
+      text: `Hi ${existingByEmail.username},\n\nSomeone tried to create a new RepoSphere account using this email address. You already have an account — you can sign in or reset your password if needed.\n\nIf this was not you, no action is required.`,
+    });
     return {
       neutral: true,
       message: "Check your email for verification instructions.",
