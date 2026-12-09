@@ -117,6 +117,33 @@ export class S3StorageProvider implements StorageProvider {
     );
   }
 
+  async get(key: string): Promise<Buffer | null> {
+    const validKey = assertValidBlobKey(key);
+    try {
+      const response = (await this.client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: validKey,
+        })
+      )) as {
+        Body?: {
+          transformToByteArray?: () => Promise<Uint8Array>;
+        };
+      };
+
+      if (!response.Body?.transformToByteArray) {
+        return null;
+      }
+      const bytes = await response.Body.transformToByteArray();
+      return Buffer.from(bytes);
+    } catch (err) {
+      if (isNotFoundS3Error(err)) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
   async head(key: string): Promise<StorageObjectHead | null> {
     const validKey = assertValidBlobKey(key);
     try {
@@ -261,6 +288,12 @@ export class S3StorageProvider implements StorageProvider {
       new GetObjectCommand({
         Bucket: this.bucket,
         Key: validKey,
+        ...(options.responseContentDisposition
+          ? { ResponseContentDisposition: options.responseContentDisposition }
+          : {}),
+        ...(options.responseContentType
+          ? { ResponseContentType: options.responseContentType }
+          : {}),
       }),
       { expiresIn }
     );

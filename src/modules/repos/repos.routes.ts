@@ -35,6 +35,21 @@ import {
   pushFinalizeController,
   pushInitController,
 } from "../vcs/transfer.controller";
+import {
+  blobReadSchema,
+  commitDetailSchema,
+  compareReadSchema,
+  listCommitsSchema,
+  treeReadSchema,
+} from "../vcs/read.schemas";
+import {
+  compareRefsController,
+  getCommitDetailController,
+  listBranchesController,
+  listCommitsController,
+  readBlobController,
+  readTreeController,
+} from "../vcs/read.controller";
 
 export function createReposRouter(
   limiters: RateLimiters = createRateLimiters()
@@ -126,6 +141,63 @@ export function createReposRouter(
     authorize("repo:view"),
     validate(blobDownloadUrlsSchema),
     asyncHandler(blobDownloadUrlsController)
+  );
+
+  router.get(
+    "/:owner/:name/branches",
+    authenticate({ optional: true }),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    validate(ownerRepoParamsSchema),
+    asyncHandler(listBranchesController)
+  );
+  router.get(
+    "/:owner/:name/commits",
+    authenticate({ optional: true }),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    validate(listCommitsSchema),
+    asyncHandler(listCommitsController)
+  );
+  router.get(
+    "/:owner/:name/commits/:hash",
+    authenticate({ optional: true }),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    validate(commitDetailSchema),
+    asyncHandler(getCommitDetailController)
+  );
+  router.get(
+    "/:owner/:name/tree/:ref",
+    authenticate({ optional: true }),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    validate(treeReadSchema),
+    asyncHandler(readTreeController)
+  );
+  router.get(
+    "/:owner/:name/tree/:ref/*path",
+    authenticate({ optional: true }),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    validate(treeReadSchema),
+    asyncHandler(readTreeController)
+  );
+  router.get(
+    "/:owner/:name/blob/:ref/*path",
+    authenticate({ optional: true }),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    validate(blobReadSchema),
+    asyncHandler(readBlobController)
+  );
+  router.get(
+    "/:owner/:name/compare/:range",
+    authenticate({ optional: true }),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    validate(compareReadSchema),
+    asyncHandler(compareRefsController)
   );
 
   router.use("/:owner/:name/issues", createIssuesRouter());
