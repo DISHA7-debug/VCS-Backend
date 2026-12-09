@@ -23,6 +23,7 @@ import {
   assertUserMayPublishPublicRepo,
   extractObjectId,
 } from "../repos/repos.service";
+import { recordDailyPushActivity } from "../users/activity.service";
 import {
   releaseRepoStorageBytes,
   reserveStorageQuotaAtomic,
@@ -1032,7 +1033,11 @@ export async function finalizePush(params: {
 
   const accountedBytes = verifiedTotalBytes - dupSkippedBytes;
 
-  await insertCommitsIdempotently(repoId, params.input.commits, params.actorId);
+  const { insertedCount } = await insertCommitsIdempotently(
+    repoId,
+    params.input.commits,
+    params.actorId
+  );
 
   let updatedBranch;
   try {
@@ -1060,6 +1065,14 @@ export async function finalizePush(params: {
     throw err;
   }
 
+  const receivedAt = new Date();
+  await recordDailyPushActivity({
+    userId: params.actorId,
+    visibility: params.repo.visibility,
+    commitsCount: insertedCount,
+    receivedAt,
+  });
+
   const result: PushFinalizeResult = {
     branch: updatedBranch.name,
     head: updatedBranch.head,
@@ -1072,7 +1085,7 @@ export async function finalizePush(params: {
     {
       $set: {
         status: "finalized",
-        finalizedAt: new Date(),
+        finalizedAt: receivedAt,
         finalizedResult: result,
       },
     }

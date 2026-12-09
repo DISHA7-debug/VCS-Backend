@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { getUserActivity } from "./activity.service";
 import {
   getPublicUserByUsername,
   getSelfProfile,
@@ -51,6 +52,25 @@ export async function listUserReposController(
     viewer: req.user,
     cursor: query.cursor,
     limit: query.limit,
+  });
+  res.status(200).json(result);
+}
+
+export async function getUserActivityController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const { username } = res.locals.validated!.params as { username: string };
+  const query = (res.locals.validated?.query ?? {}) as {
+    from?: string;
+    to?: string;
+  };
+
+  const result = await getUserActivity({
+    username,
+    viewer: req.user,
+    from: query.from,
+    to: query.to,
   });
   res.status(200).json(result);
 }

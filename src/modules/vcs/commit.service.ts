@@ -100,11 +100,12 @@ export async function insertCommitsIdempotently(
   repoId: string,
   commits: readonly CommitPayloadInput[],
   actorUserId?: string | null
-): Promise<{ hashes: string[] }> {
+): Promise<{ hashes: string[]; insertedCount: number }> {
   const verified = commits.map(verifyAndNormalizeCommit);
+  let insertedCount = 0;
 
   for (const c of verified) {
-    await CommitModel.findOneAndUpdate(
+    const res = await CommitModel.findOneAndUpdate(
       { repo: repoId, hash: c.hash },
       {
         $setOnInsert: {
@@ -123,11 +124,14 @@ export async function insertCommitsIdempotently(
           committedAt: c.committedAt,
         },
       },
-      { upsert: true, returnDocument: "after" }
+      { upsert: true, returnDocument: "after", includeResultMetadata: true }
     );
+    if (!res.lastErrorObject?.updatedExisting) {
+      insertedCount++;
+    }
   }
 
-  return { hashes: verified.map((c) => c.hash) };
+  return { hashes: verified.map((c) => c.hash), insertedCount };
 }
 
 export async function findKnownCommitHashes(
