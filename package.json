@@ -7,6 +7,10 @@
   },
   "scripts": {
     "start": "node index.js",
+    "lint": "eslint .",
+    "format:check": "prettier --check \"**/*.{js,ts,mjs,json,yml,yaml}\"",
+    "typecheck": "node -e \"const fs=require('fs'),cp=require('child_process'); for(const f of ['index.js','app.js','config/env.js']){cp.execFileSync(process.execPath,['--check',f],{stdio:'inherit'})}\"",
+    "build": "node --check index.js",
     "test": "node --test test/*.test.js"
   },
   "keywords": [],
@@ -25,5 +29,12 @@
     "uuid": "^13.0.0",
     "yargs": "^18.0.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-plugin-security": "^4.2.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2"
   }
 }
