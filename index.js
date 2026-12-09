@@ -20,8 +20,9 @@ const { commitRepo } = require("./controllers/commit");
 const { pushRepo } = require("./controllers/push");
 const { pullRepo } = require("./controllers/pull");
 const { revertRepo } = require("./controllers/revert");
+const { getEnv } = require("./config/env");
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 /* -------------------- SERVER -------------------- */
 
@@ -30,10 +31,19 @@ function startServer() {
     console.log("⚠️ Server already started, skipping duplicate start...");
     return;
   }
+
+  let env;
+  try {
+    env = getEnv();
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+
   serverStarted = true;
 
   const app = express();
-  const PORT = process.env.PORT || 3002;
+  const PORT = env.PORT;
 
   // ✅ Middleware
   app.use(bodyParser.json());
@@ -76,7 +86,7 @@ function startServer() {
 
   // ✅ MongoDB (don't crash server)
   mongoose
-    .connect(process.env.MONGODB_URI)
+    .connect(env.MONGODB_URI)
     .then(() => console.log("MongoDB connected!"))
     .catch((err) => {
       console.error("MongoDB connection failed:", err.message);
