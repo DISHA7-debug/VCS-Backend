@@ -1,0 +1,56 @@
+import type { Request, Response } from "express";
+import {
+  getPublicUserByUsername,
+  getSelfProfile,
+  listUserVisibleRepos,
+  updateSelfProfile,
+} from "./users.service";
+
+export async function getMeController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  const user = await getSelfProfile(req.user!.id);
+  res.status(200).json({ user });
+}
+
+export async function updateMeController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  const user = await updateSelfProfile(req.user!.id, {
+    bio: req.body.bio,
+    avatarUrl: req.body.avatarUrl,
+  });
+  res.status(200).json({ user });
+}
+
+export async function getUserByUsernameController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const { username } = res.locals.validated!.params as { username: string };
+  const user = await getPublicUserByUsername(username);
+  res.status(200).json({ user });
+}
+
+export async function listUserReposController(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const { username } = res.locals.validated!.params as { username: string };
+  const query = (res.locals.validated?.query ?? {}) as {
+    cursor?: string;
+    limit?: number;
+  };
+
+  const result = await listUserVisibleRepos({
+    username,
+    viewer: req.user,
+    cursor: query.cursor,
+    limit: query.limit,
+  });
+  res.status(200).json(result);
+}

@@ -11,9 +11,8 @@ import {
 } from "../src/schemas/legacy.schemas";
 
 import { authenticate } from "../src/middleware/authenticate";
+import * as repoController from "../controllers/repoController";
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const repoController = require("../controllers/repoController");
 const requireAuth = authenticate();
 const optionalAuth = authenticate({ optional: true });
 

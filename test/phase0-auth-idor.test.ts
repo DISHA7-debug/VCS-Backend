@@ -3,10 +3,8 @@ import assert from "node:assert/strict";
 import { startTestContext, type TestContext } from "./helpers/testServer";
 
 import { UserModel as User } from "../src/db/models/User";
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const Repository = require("../models/repoModel");
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const Issue = require("../models/issueModel");
+import { RepositoryModel as Repository } from "../src/db/models/Repository";
+import { IssueModel as Issue } from "../src/db/models/Issue";
 
 describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix", () => {
   let ctx: TestContext;
