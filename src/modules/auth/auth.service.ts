@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { UserModel, type UserDocument } from "../../db/models/User";
 import { RefreshTokenModel } from "../../db/models/RefreshToken";
 import { ApiError } from "../../utils/apiError";
+import { truncateIp } from "../../utils/ip";
+import { recordAuditLog } from "../audit/audit.service";
 import {
   hashPassword,
   validatePasswordStrength,
@@ -50,15 +52,6 @@ export function toSafeUserDto(user: UserDocument): SafeUserDto {
 export interface SessionMeta {
   userAgent?: string;
   ip?: string;
-}
-
-function truncateIp(ip?: string): string {
-  if (!ip) return "";
-  if (ip.includes(":")) {
-    return ip.split(":").slice(0, 4).join(":") + "::";
-  }
-  const parts = ip.split(".");
-  return parts.length === 4 ? `${parts[0]}.${parts[1]}.${parts[2]}.0` : ip;
 }
 
 async function issueRefreshToken(params: {
@@ -141,6 +134,14 @@ export async function registerUser(
     meta,
   });
 
+  await recordAuditLog({
+    actor: String(user._id),
+    action: "auth.register",
+    target: String(user._id),
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+
   return {
     neutral: false,
     user: toSafeUserDto(user),
@@ -164,11 +165,25 @@ export async function loginUser(
 
   if (!user || !user.passwordHash) {
     await verifyDummyPassword(input.password);
+    await recordAuditLog({
+      actor: null,
+      action: "auth.login.failure",
+      target: "unknown",
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    });
     throw ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
   }
 
   const matches = await verifyPassword(user.passwordHash, input.password);
   if (!matches) {
+    await recordAuditLog({
+      actor: String(user._id),
+      action: "auth.login.failure",
+      target: String(user._id),
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    });
     throw ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
   }
 
@@ -182,6 +197,14 @@ export async function loginUser(
     userId: String(user._id),
     familyId,
     meta,
+  });
+
+  await recordAuditLog({
+    actor: String(user._id),
+    action: "auth.login.success",
+    target: String(user._id),
+    ip: meta.ip,
+    userAgent: meta.userAgent,
   });
 
   return {
@@ -222,6 +245,13 @@ export async function refreshSession(
       { familyId: existing.familyId, revokedAt: null },
       { $set: { revokedAt: new Date() } }
     );
+    await recordAuditLog({
+      actor: String(existing.user),
+      action: "auth.refresh.reuse_detected",
+      target: existing.familyId,
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    });
     throw ApiError.unauthorized(
       "Refresh token reuse detected",
       "REFRESH_REUSE_DETECTED"
@@ -233,14 +263,41 @@ export async function refreshSession(
     throw ApiError.unauthorized("Invalid refresh session", "INVALID_REFRESH_TOKEN");
   }
 
-  const { rawToken, tokenHash: newHash } = await issueRefreshToken({
-    userId: String(user._id),
-    familyId: existing.familyId,
-    meta,
-  });
+  const nextRawToken = generateOpaqueToken();
+  const nextTokenHash = hashOpaqueToken(nextRawToken);
 
-  existing.replacedBy = newHash;
-  await existing.save();
+  const claimed = await RefreshTokenModel.findOneAndUpdate(
+    { _id: existing._id, replacedBy: null, revokedAt: null },
+    { $set: { replacedBy: nextTokenHash } }
+  );
+
+  if (!claimed) {
+    await RefreshTokenModel.updateMany(
+      { familyId: existing.familyId, revokedAt: null },
+      { $set: { revokedAt: new Date() } }
+    );
+    await recordAuditLog({
+      actor: String(existing.user),
+      action: "auth.refresh.reuse_detected",
+      target: existing.familyId,
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    });
+    throw ApiError.unauthorized(
+      "Refresh token reuse detected",
+      "REFRESH_REUSE_DETECTED"
+    );
+  }
+
+  const ttlDays = getRefreshTokenTtlDays();
+  await RefreshTokenModel.create({
+    user: user._id,
+    familyId: existing.familyId,
+    tokenHash: nextTokenHash,
+    expiresAt: new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000),
+    userAgent: (meta.userAgent || "").slice(0, 256),
+    ip: truncateIp(meta.ip),
+  });
 
   const accessToken = signAccessToken({
     userId: String(user._id),
@@ -250,12 +307,15 @@ export async function refreshSession(
 
   return {
     accessToken,
-    rawRefreshToken: rawToken,
+    rawRefreshToken: nextRawToken,
     user: toSafeUserDto(user),
   };
 }
 
-export async function logoutSession(rawRefreshToken?: string): Promise<void> {
+export async function logoutSession(
+  rawRefreshToken?: string,
+  meta: SessionMeta = {}
+): Promise<void> {
   if (!rawRefreshToken) return;
   const tokenHash = hashOpaqueToken(rawRefreshToken);
   const existing = await RefreshTokenModel.findOne({ tokenHash });
@@ -265,4 +325,113 @@ export async function logoutSession(rawRefreshToken?: string): Promise<void> {
     { familyId: existing.familyId, revokedAt: null },
     { $set: { revokedAt: new Date() } }
   );
+
+  await recordAuditLog({
+    actor: String(existing.user),
+    action: "auth.logout",
+    target: existing.familyId,
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+}
+
+export async function revokeAllUserSessions(
+  userId: string,
+  action: "auth.logout_all" | "auth.password_reset",
+  meta: SessionMeta = {}
+): Promise<void> {
+  await UserModel.findByIdAndUpdate(userId, { $inc: { tokenVersion: 1 } });
+  await RefreshTokenModel.updateMany(
+    { user: userId, revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
+  await recordAuditLog({
+    actor: userId,
+    action,
+    target: userId,
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+}
+
+export async function logoutAllSessions(params: {
+  userId?: string;
+  rawRefreshToken?: string;
+  meta?: SessionMeta;
+}): Promise<void> {
+  let targetUserId = params.userId;
+
+  if (!targetUserId && params.rawRefreshToken) {
+    const tokenHash = hashOpaqueToken(params.rawRefreshToken);
+    const existing = await RefreshTokenModel.findOne({ tokenHash });
+    if (existing) {
+      targetUserId = String(existing.user);
+    }
+  }
+
+  if (!targetUserId) {
+    throw ApiError.unauthorized("Authentication required", "UNAUTHORIZED");
+  }
+
+  await revokeAllUserSessions(targetUserId, "auth.logout_all", params.meta);
+}
+
+export interface SessionInfoDto {
+  familyId: string;
+  ip: string;
+  userAgent: string;
+  createdAt?: Date;
+  expiresAt: Date;
+}
+
+export async function listUserSessions(userId: string): Promise<SessionInfoDto[]> {
+  const now = new Date();
+  const rows = await RefreshTokenModel.find({
+    user: userId,
+    revokedAt: null,
+    replacedBy: null,
+    expiresAt: { $gt: now },
+  })
+    .sort({ createdAt: -1 })
+    .select("familyId ip userAgent createdAt expiresAt")
+    .lean<
+      Array<{
+        familyId: string;
+        ip: string;
+        userAgent: string;
+        createdAt?: Date;
+        expiresAt: Date;
+      }>
+    >();
+
+  return rows.map((row) => ({
+    familyId: row.familyId,
+    ip: row.ip,
+    userAgent: row.userAgent,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+  }));
+}
+
+export async function revokeUserSession(
+  userId: string,
+  familyId: string,
+  meta: SessionMeta = {}
+): Promise<void> {
+  const result = await RefreshTokenModel.updateMany(
+    { user: userId, familyId, revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
+
+  if (result.matchedCount === 0) {
+    throw ApiError.notFound("Session not found", "NOT_FOUND");
+  }
+
+  await recordAuditLog({
+    actor: userId,
+    action: "auth.session.revoked",
+    target: familyId,
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
 }

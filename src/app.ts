@@ -8,7 +8,8 @@ import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { mongoSanitizeMiddleware } from "./middleware/mongoSanitize";
 import { createCorsMiddleware, createHelmetMiddleware } from "./middleware/security";
 import { createRateLimiters } from "./middleware/rateLimit";
-import authRouter from "./modules/auth/auth.routes";
+import { createAuthRouter } from "./modules/auth/auth.routes";
+import { createSessionsRouter } from "./modules/auth/sessions.routes";
 import mainRouter from "../routes/main.router";
 
 export interface CreateAppOptions {
@@ -51,7 +52,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.registerTestRoutes(app);
   }
 
-  app.use("/api/v1/auth", authRouter);
+  app.use("/api/v1/auth", createAuthRouter(limiters));
+  app.use("/api/v1/me", createSessionsRouter());
   app.use("/", mainRouter);
 
   app.use(notFoundHandler);
