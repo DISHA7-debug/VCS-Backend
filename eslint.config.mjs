@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 
 export default [
   {
-    ignores: ["dist/**", "node_modules/**", "coverage/**", "cli/**"],
+    ignores: ["dist/**", "packages/*/dist/**", "node_modules/**", "coverage/**", "cli/**"],
   },
   js.configs.recommended,
   security.configs.recommended,
