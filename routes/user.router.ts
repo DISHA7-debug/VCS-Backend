@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { validate } from "../src/middleware/validate";
+import { rateLimiters } from "../src/middleware/rateLimit";
 import {
   signupSchema,
   loginSchema,
@@ -15,8 +16,8 @@ const { requireAuth } = require("../middleware/authMiddleware");
 
 const userRouter = Router();
 
-userRouter.post("/signup", validate(signupSchema), userController.signup);
-userRouter.post("/login", validate(loginSchema), userController.login);
+userRouter.post("/signup", rateLimiters.strict, validate(signupSchema), userController.signup);
+userRouter.post("/login", rateLimiters.strict, validate(loginSchema), userController.login);
 userRouter.get(
   "/userProfile/:id",
   validate({ params: idParamsSchema, query: emptyQuerySchema }),

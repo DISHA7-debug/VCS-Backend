@@ -1,20 +1,28 @@
 import express, { type Express } from "express";
-import cors from "cors";
 import pinoHttp from "pino-http";
 import { LIMITS } from "./config/constants";
 import { logger } from "./config/logger";
 import { requestIdMiddleware } from "./middleware/requestId";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
+import { mongoSanitizeMiddleware } from "./middleware/mongoSanitize";
+import { createCorsMiddleware, createHelmetMiddleware } from "./middleware/security";
+import { createRateLimiters } from "./middleware/rateLimit";
 import mainRouter from "../routes/main.router";
 
 export interface CreateAppOptions {
+  corsOrigins?: string;
+  rateLimitEnabled?: boolean;
+  nodeEnv?: string;
   registerTestRoutes?: (app: Express) => void;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
   const app = express();
+  const limiters = createRateLimiters(options.rateLimitEnabled);
 
+  app.set("trust proxy", 1);
   app.use(requestIdMiddleware);
+  app.use(createHelmetMiddleware(options.nodeEnv));
   app.use(
     pinoHttp({
       logger,
@@ -23,8 +31,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
     })
   );
 
+  app.use(createCorsMiddleware(options.corsOrigins));
   app.use(express.json({ limit: LIMITS.JSON_BODY_MAX }));
-  app.use(cors({ origin: "*" }));
+  app.use(mongoSanitizeMiddleware);
+  app.use(limiters.standard);
 
   app.get("/", (_req, res) => {
     res.status(200).send("Backend is running ✅");
