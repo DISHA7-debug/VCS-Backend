@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-describe("Task 1.2: CLI extracted to cli/ package", () => {
+describe("Phase 2C: Standalone bundled TypeScript CLI package", () => {
   it("API entrypoint no longer imports yargs", () => {
     const serverSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/server.ts"),
@@ -17,14 +17,34 @@ describe("Task 1.2: CLI extracted to cli/ package", () => {
     expect(appSrc).not.toContain("yargs");
   });
 
-  it("cli/index.js --help lists all legacy commands", () => {
-    const res = spawnSync(process.execPath, ["cli/index.js", "--help"], {
+  it("cli/dist/cli.js --help runs standalone with @reposphere/core bundled and lists all commands", () => {
+    const cliBin = path.resolve(process.cwd(), "cli/dist/cli.js");
+    expect(fs.existsSync(cliBin)).toBe(true);
+
+    const bundledCode = fs.readFileSync(cliBin, "utf8");
+    // @reposphere/core must be bundled directly (not dynamically required at runtime)
+    expect(bundledCode).not.toContain('require("@reposphere/core")');
+
+    const res = spawnSync(process.execPath, [cliBin, "--help"], {
       cwd: process.cwd(),
       encoding: "utf8",
       timeout: 5000,
     });
     expect(res.status).toBe(0);
-    for (const cmd of ["init", "add", "commit", "push", "pull", "revert"]) {
+    for (const cmd of [
+      "login",
+      "init",
+      "add",
+      "status",
+      "commit",
+      "log",
+      "branch",
+      "checkout",
+      "diff",
+      "push",
+      "pull",
+      "clone",
+    ]) {
       expect(res.stdout).toContain(cmd);
     }
   });
