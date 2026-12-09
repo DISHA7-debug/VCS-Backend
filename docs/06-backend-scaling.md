@@ -86,10 +86,12 @@ Rules:
 |-------|------|-------|
 | `email` | verification, reset, "password changed" | Retry with backoff; idempotent by job id |
 | `notifications` | fan-out on issue/comment/star/follow | Writes Notification docs, emits Socket.IO events |
-| `maintenance` | orphan-blob sweep, deleted-repo S3 prefix cleanup (`repos/<repoId>/objects/`), counter reconciliation, expired token cleanup | Scheduled (repeatable jobs) |
+| `maintenance` | orphan-blob sweep, deleted-repo S3 prefix cleanup (`repos/<repoId>/objects/`), counter reconciliation, expired token cleanup | Runnable now via `npm run sweep:orphans -- [--dry-run]`; moves to a BullMQ repeatable job in Phase 4 |
 | `post-push` (stretch) | language stats, sample hash verification | Can become an AWS Lambda |
 
 Run the worker as a separate process from the same codebase. Set concurrency per queue; add a dead-letter or failed-jobs view; expose queue depth as a metric.
+
+- **Phase 4 BullMQ transition (`orphan-blob-sweep`):** `src/jobs/orphanSweep.ts` (`runOrphanBlobSweep`) is intentionally decoupled from CLI/stdio so Phase 4 can invoke it unchanged inside a BullMQ repeatable worker (`maintenanceQueue.upsertJobScheduler("orphan-blob-sweep", { every: 3600_000 })`), enforcing a grace period (`24h` default) strictly longer than `PRESIGNED_URL_TTL_SECONDS` (`10m`) and checking active `PushSession` references before deleting any S3 object.
 
 ## 6. Object storage efficiency
 

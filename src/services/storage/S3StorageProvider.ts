@@ -12,11 +12,13 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   assertValidBlobKey,
+  assertValidListPrefix,
   assertValidRepoObjectsPrefix,
   resolvePresignedExpiry,
   type PresignedGetOptions,
   type PresignedPutOptions,
   type StorageObjectHead,
+  type StorageObjectSummary,
   type StorageProvider,
 } from "./StorageProvider";
 
@@ -186,9 +188,9 @@ export class S3StorageProvider implements StorageProvider {
     );
   }
 
-  async listKeys(prefix: string): Promise<string[]> {
-    const validPrefix = assertValidRepoObjectsPrefix(prefix);
-    const keys: string[] = [];
+  async listObjects(prefix: string): Promise<StorageObjectSummary[]> {
+    const validPrefix = assertValidListPrefix(prefix);
+    const items: StorageObjectSummary[] = [];
     let continuationToken: string | undefined;
 
     do {
@@ -200,20 +202,30 @@ export class S3StorageProvider implements StorageProvider {
           ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
         })
       )) as {
-        Contents?: Array<{ Key?: string }>;
+        Contents?: Array<{ Key?: string; Size?: number; LastModified?: Date }>;
         IsTruncated?: boolean;
         NextContinuationToken?: string;
       };
 
       for (const obj of page.Contents ?? []) {
         if (obj.Key) {
-          keys.push(obj.Key);
+          items.push({
+            key: obj.Key,
+            sizeBytes: obj.Size ?? 0,
+            ...(obj.LastModified ? { lastModified: obj.LastModified } : {}),
+          });
         }
       }
       continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (continuationToken);
 
-    return keys;
+    return items;
+  }
+
+  async listKeys(prefix: string): Promise<string[]> {
+    assertValidRepoObjectsPrefix(prefix);
+    const objects = await this.listObjects(prefix);
+    return objects.map((o) => o.key);
   }
 
   async deletePrefix(prefix: string): Promise<number> {
