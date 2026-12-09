@@ -8,6 +8,7 @@ export {
   assertValidBlobKey,
   buildBlobObjectKey,
   resolvePresignedExpiry,
+  sha256HexToBase64,
   type PresignedGetOptions,
   type PresignedPutOptions,
   type StorageObjectHead,

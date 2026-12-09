@@ -148,7 +148,7 @@ sequenceDiagram
 
 Concurrency: the branch update is `findOneAndUpdate({repo, name, head: expectedOldHead}, {head: newHead})`. No match means another push won; return `409 NON_FAST_FORWARD` and the CLI asks the user to pull first. Commit inserts are idempotent (unique `{repo, hash}`), so retries are safe.
 
-Verification note: presigned PUT URLs can carry signed `ContentLength` and `ChecksumSHA256`; regardless, finalize must verify existence and size via `HEAD`, and a background job may sample-verify content hashes.
+Verification note: presigned PUT URLs sign `ContentLength` and `ChecksumSHA256` (`x-amz-checksum-sha256` base64); tested live against MinIO (`403 SignatureDoesNotMatch` on mismatched length, `400 XAmzContentChecksumMismatch` on tampered bytes) and standard on AWS S3. Regardless, `push/finalize` always verifies existence and exact byte length via `HEAD` before committing metadata.
 
 Quota accounting rules (enforced per repo via `REPO_QUOTA_BYTES` and per user via `USER_QUOTA_BYTES`):
 1. **Reserve at `push/init`:** Sum declared sizes of blobs that are *not* already present in the repository (`missingBlobs` only—never count existing repo blobs twice) and verify/reserve against `REPO_QUOTA_BYTES` and `USER_QUOTA_BYTES`.

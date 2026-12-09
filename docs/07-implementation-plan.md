@@ -59,6 +59,8 @@ Checkpoint: API secure, documented via OpenAPI at `/docs`, tests green.
 | 2.9 | Orphan blob sweep job | Orphans removed after threshold in test |
 | 2.10 | Publish CLI to npm (or document `npm link` if publishing is deferred) | `npx reposphere --help` works |
 
+> **Phase 2C packaging note (`@reposphere/core` dependency):** Inside the workspace monorepo, `cli/` imports `@reposphere/core` via npm workspaces. When publishing `reposphere` to npm (`2.10`), either (a) publish `@reposphere/core` publicly first and depend on an exact pinned semver version, or (b) bundle `@reposphere/core` directly into `cli/dist` during build (`tsup`/`esbuild`) so `npm install -g reposphere` / `npx reposphere` installs cleanly without requiring a scoped companion package. Bundling (with `@reposphere/core` kept as a `devDependency`/bundled workspace package) is simpler for standalone CLI distribution, whereas publishing `@reposphere/core` keeps it importable cleanly by external tools.
+
 Checkpoint: record a terminal demo (push from CLI, see it in API responses).
 
 ## Phase 3: Product features (Week 3-4)

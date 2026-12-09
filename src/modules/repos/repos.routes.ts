@@ -22,6 +22,18 @@ import {
   updateV1RepoController,
   upsertCollaboratorController,
 } from "./repos.controller";
+import {
+  blobDownloadUrlsSchema,
+  pullPlanSchema,
+  pushFinalizeSchema,
+  pushInitSchema,
+} from "../vcs/transfer.schemas";
+import {
+  blobDownloadUrlsController,
+  pullPlanController,
+  pushFinalizeController,
+  pushInitController,
+} from "../vcs/transfer.controller";
 
 export function createReposRouter(): Router {
   const router = Router();
@@ -77,6 +89,39 @@ export function createReposRouter(): Router {
     loadRepoByOwnerAndName,
     authorize("repo:settings"),
     asyncHandler(removeCollaboratorController)
+  );
+
+  router.post(
+    "/:owner/:name/push/init",
+    authenticate(),
+    validate(pushInitSchema),
+    loadRepoByOwnerAndName,
+    authorize("repo:push"),
+    asyncHandler(pushInitController)
+  );
+  router.post(
+    "/:owner/:name/push/finalize",
+    authenticate(),
+    validate(pushFinalizeSchema),
+    loadRepoByOwnerAndName,
+    authorize("repo:push"),
+    asyncHandler(pushFinalizeController)
+  );
+  router.get(
+    "/:owner/:name/pull/plan",
+    authenticate({ optional: true }),
+    validate(pullPlanSchema),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    asyncHandler(pullPlanController)
+  );
+  router.post(
+    "/:owner/:name/blobs/download-urls",
+    authenticate({ optional: true }),
+    validate(blobDownloadUrlsSchema),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    asyncHandler(blobDownloadUrlsController)
   );
 
   router.use("/:owner/:name/issues", createIssuesRouter());

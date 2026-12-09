@@ -91,6 +91,59 @@ describe("Task 1.10 (Integration): S3StorageProvider against MinIO", () => {
     expect(await provider.head(key)).toBeNull();
   });
 
+  it("enforces signed ContentLength and ChecksumSHA256 on presigned PUT against MinIO", async () => {
+    const payload = Buffer.from("signed-put-integrity-payload-2026");
+    const hash = crypto.createHash("sha256").update(payload).digest("hex");
+    const checksumBase64 = crypto
+      .createHash("sha256")
+      .update(payload)
+      .digest("base64");
+    const key = buildBlobObjectKey("6500000000000000000000ac", hash);
+
+    const putUrl = await provider.getPresignedPutUrl(key, {
+      contentType: "application/octet-stream",
+      contentLength: payload.byteLength,
+      checksumSha256Base64: checksumBase64,
+    });
+
+    // Wrong length must be rejected (403 SignatureDoesNotMatch)
+    const wrongLenRes = await fetch(putUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "x-amz-checksum-sha256": checksumBase64,
+      },
+      body: Buffer.concat([payload, Buffer.from("!")]),
+    });
+    expect(wrongLenRes.status).toBe(403);
+
+    // Same length, wrong bytes must be rejected (400 XAmzContentChecksumMismatch)
+    const tampered = Buffer.from(payload);
+    tampered[0] = tampered[0]! ^ 0xff;
+    const wrongBytesRes = await fetch(putUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "x-amz-checksum-sha256": checksumBase64,
+      },
+      body: tampered,
+    });
+    expect(wrongBytesRes.status).toBe(400);
+
+    // Exact length + exact bytes succeed (200)
+    const okRes = await fetch(putUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "x-amz-checksum-sha256": checksumBase64,
+      },
+      body: payload,
+    });
+    expect(okRes.status).toBe(200);
+
+    await provider.delete(key);
+  });
+
   it("supports direct put, head, and delete operations", async () => {
     const payload = Buffer.from("direct-put-blob-bytes");
     const hash = crypto.createHash("sha256").update(payload).digest("hex");

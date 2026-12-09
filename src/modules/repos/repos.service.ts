@@ -4,6 +4,8 @@ import { isVerifiedEmailRequiredForPublicRepos } from "../../config/env";
 import { BranchModel } from "../../db/models/Branch";
 import { CommitModel } from "../../db/models/Commit";
 import { IssueModel } from "../../db/models/Issue";
+import { PushSessionModel } from "../../db/models/PushSession";
+import { RepoBlobModel } from "../../db/models/RepoBlob";
 import {
   RepositoryModel,
   type RepositoryDocument,
@@ -107,7 +109,7 @@ export function toSafeRepoDto(
   };
 }
 
-async function assertUserMayPublishPublicRepo(userId: string): Promise<void> {
+export async function assertUserMayPublishPublicRepo(userId: string): Promise<void> {
   if (!isVerifiedEmailRequiredForPublicRepos()) {
     return;
   }
@@ -320,6 +322,8 @@ export async function deleteRepositoryByDoc(
     IssueModel.deleteMany({ repo: repo._id }),
     CommitModel.deleteMany({ repo: repo._id }),
     BranchModel.deleteMany({ repo: repo._id }),
+    RepoBlobModel.deleteMany({ repo: repo._id }),
+    PushSessionModel.deleteMany({ repo: repo._id }),
   ]);
   await RepositoryModel.deleteOne({ _id: repo._id });
   await UserModel.updateOne(
