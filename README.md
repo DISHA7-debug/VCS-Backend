@@ -40,6 +40,25 @@ This backend also integrates MongoDB for database storage.
 
 ---
 
+## 🐳 Local Development Infrastructure
+
+Local development runs without cloud accounts using Docker Compose (`docker-compose.yml`).
+
+- **Node.js:** Pinned to `26.14.0` (see `.nvmrc` and `package.json` `engines`).
+
+```bash
+docker compose up -d
+```
+
+| Service | Purpose | Ports | Local UI / Endpoint |
+|---------|---------|-------|---------------------|
+| MongoDB 8 | Primary metadata database | `27017` | `mongodb://localhost:27017/reposphere` |
+| MinIO | S3-compatible object store (auto-creates `reposphere-local` bucket) | `9000` (API), `9001` (Console) | `http://localhost:9001` |
+| Redis 7 | Cache, rate limits, BullMQ queues | `6379` | `redis://localhost:6379` |
+| Mailpit | Local SMTP capture & web inbox | `1025` (SMTP), `8025` (Web UI) | `http://localhost:8025` |
+
+---
+
 ## ✅ Features Implemented
 
 ### 🔑 Authentication
