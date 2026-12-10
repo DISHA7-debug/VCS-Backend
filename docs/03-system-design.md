@@ -191,6 +191,8 @@ Domain events (issue opened, comment added, starred, followed) enqueue a job. Th
 | Presigned URL expiry | 10 minutes |
 | Page size | default 20, max 100 |
 | Repo name | `[A-Za-z0-9._-]{1,100}` |
+| Username | `[a-z0-9-]{3,39}`, excluding reserved route/system names (case-insensitive) |
+| Branch name | `[A-Za-z0-9._-]{1,120}` (no `/`, `.`-prefix, `..`, or `.lock`; see [ADR 010](./adr/010-forbid-slash-in-branch-names.md)) |
 | Inline blob preview | 1 MB text only |
 | Issues body / comment | 64 KB |
 

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { CoreValidationError, validateUsername } from "@reposphere/core";
 import { ActionTokenModel } from "../../db/models/ActionToken";
 import { UserModel, type UserDocument } from "../../db/models/User";
 import { RefreshTokenModel } from "../../db/models/RefreshToken";
@@ -98,7 +99,15 @@ export async function registerUser(
 ): Promise<RegisterResult> {
   validatePasswordStrength(input.password);
 
-  const normalizedUsername = input.username.trim().toLowerCase();
+  let normalizedUsername: string;
+  try {
+    normalizedUsername = validateUsername(input.username);
+  } catch (err) {
+    if (err instanceof CoreValidationError) {
+      throw ApiError.badRequest(err.code, err.message);
+    }
+    throw err;
+  }
   const normalizedEmail = input.email.trim().toLowerCase();
 
   const existingByEmail = await UserModel.findOne({ email: normalizedEmail });

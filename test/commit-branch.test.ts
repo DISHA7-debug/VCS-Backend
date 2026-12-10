@@ -163,7 +163,8 @@ describe("Task 2.2: Commit & Branch models, tree cap, hash recomputation, and op
   });
 
   it("updates branches atomically via expectedOldHead and rejects concurrent races with NON_FAST_FORWARD", async () => {
-    expect(validateBranchName("feat/phase-2")).toBe("feat/phase-2");
+    expect(validateBranchName("feat-phase-2")).toBe("feat-phase-2");
+    expect(() => validateBranchName("feat/phase-2")).toThrow();
     expect(() => validateBranchName("bad/../branch")).toThrow();
     expect(() => validateBranchName("main.lock")).toThrow();
 
@@ -238,12 +239,12 @@ describe("Task 2.2: Commit & Branch models, tree cap, hash recomputation, and op
 
     const topic = await createRepoBranch({
       repoId,
-      name: "feature/test",
+      name: "feature-test",
       head: c1.hash,
     });
-    expect(topic.name).toBe("feature/test");
+    expect(topic.name).toBe("feature-test");
 
     await expect(deleteRepoBranch(repoId, "main", "main")).rejects.toThrow();
-    await deleteRepoBranch(repoId, "feature/test", "main");
+    await deleteRepoBranch(repoId, "feature-test", "main");
   });
 });
