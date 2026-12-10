@@ -4,6 +4,8 @@ import type { Response } from "express";
 
 export const REFRESH_COOKIE_NAME = "rsp_refresh";
 export const REFRESH_COOKIE_PATH = "/api/v1/auth";
+export const SESSION_HINT_COOKIE_NAME = "rs_session";
+export const SESSION_HINT_COOKIE_PATH = "/";
 export const JWT_ISSUER = "reposphere-api";
 export const JWT_AUDIENCE = "reposphere-web";
 
@@ -88,10 +90,7 @@ export function generateOpaqueToken(): string {
 }
 
 export function hashOpaqueToken(rawToken: string): string {
-  return crypto
-    .createHmac("sha256", getRefreshPepper())
-    .update(rawToken)
-    .digest("hex");
+  return crypto.createHmac("sha256", getRefreshPepper()).update(rawToken).digest("hex");
 }
 
 function shouldUseSecureCookie(): boolean {
@@ -104,23 +103,45 @@ export function setRefreshCookie(
   ttlDays = getRefreshTokenTtlDays()
 ): void {
   const domain = process.env.COOKIE_DOMAIN?.trim();
+  const maxAge = ttlDays * 24 * 60 * 60 * 1000;
+  const secure = shouldUseSecureCookie();
+
   res.cookie(REFRESH_COOKIE_NAME, rawToken, {
     httpOnly: true,
-    secure: shouldUseSecureCookie(),
+    secure,
     sameSite: "lax",
     path: REFRESH_COOKIE_PATH,
-    maxAge: ttlDays * 24 * 60 * 60 * 1000,
+    maxAge,
+    ...(domain ? { domain } : {}),
+  });
+
+  res.cookie(SESSION_HINT_COOKIE_NAME, "1", {
+    httpOnly: false,
+    secure,
+    sameSite: "lax",
+    path: SESSION_HINT_COOKIE_PATH,
+    maxAge,
     ...(domain ? { domain } : {}),
   });
 }
 
 export function clearRefreshCookie(res: Response): void {
   const domain = process.env.COOKIE_DOMAIN?.trim();
+  const secure = shouldUseSecureCookie();
+
   res.clearCookie(REFRESH_COOKIE_NAME, {
     httpOnly: true,
-    secure: shouldUseSecureCookie(),
+    secure,
     sameSite: "lax",
     path: REFRESH_COOKIE_PATH,
+    ...(domain ? { domain } : {}),
+  });
+
+  res.clearCookie(SESSION_HINT_COOKIE_NAME, {
+    httpOnly: false,
+    secure,
+    sameSite: "lax",
+    path: SESSION_HINT_COOKIE_PATH,
     ...(domain ? { domain } : {}),
   });
 }
