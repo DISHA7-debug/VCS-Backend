@@ -30,6 +30,10 @@ const RefreshTokenSchema = new Schema(
       type: String,
       default: null,
     },
+    rotatedAt: {
+      type: Date,
+      default: null,
+    },
     userAgent: {
       type: String,
       default: "",

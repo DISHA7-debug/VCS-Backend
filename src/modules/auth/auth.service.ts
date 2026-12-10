@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import { CoreValidationError, validateUsername } from "@reposphere/core";
+import { getRefreshRaceWindowMs } from "../../config/env";
 import { ActionTokenModel } from "../../db/models/ActionToken";
 import { UserModel, type UserDocument } from "../../db/models/User";
-import { RefreshTokenModel } from "../../db/models/RefreshToken";
+import { RefreshTokenModel, type RefreshTokenDocument } from "../../db/models/RefreshToken";
 import { getMailSender } from "../../services/mail/MailSender";
 import { ApiError } from "../../utils/apiError";
 import { truncateIp } from "../../utils/ip";
@@ -238,6 +239,69 @@ export async function loginUser(
   };
 }
 
+async function revokeFamilyOnReuse(
+  tokenDoc: Pick<RefreshTokenDocument, "user" | "familyId">,
+  meta: SessionMeta
+): Promise<never> {
+  await RefreshTokenModel.updateMany(
+    { familyId: tokenDoc.familyId, revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
+  await recordAuditLog({
+    actor: String(tokenDoc.user),
+    action: "auth.refresh.reuse_detected",
+    target: tokenDoc.familyId,
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+  throw ApiError.unauthorized(
+    "Refresh token reuse detected",
+    "REFRESH_REUSE_DETECTED"
+  );
+}
+
+async function handleAlreadyRotatedToken(
+  tokenDoc: RefreshTokenDocument,
+  meta: SessionMeta
+): Promise<never> {
+  if (tokenDoc.revokedAt !== null || !tokenDoc.replacedBy) {
+    return revokeFamilyOnReuse(tokenDoc, meta);
+  }
+
+  const windowMs = getRefreshRaceWindowMs();
+  if (windowMs <= 0) {
+    return revokeFamilyOnReuse(tokenDoc, meta);
+  }
+
+  let replacement = await RefreshTokenModel.findOne({
+    tokenHash: tokenDoc.replacedBy,
+  });
+  if (!replacement) {
+    // Allow a brief yield if the concurrent winner just updated `replacedBy` before inserting the child record.
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    replacement = await RefreshTokenModel.findOne({
+      tokenHash: tokenDoc.replacedBy,
+    });
+  }
+
+  const rotatedAt = tokenDoc.rotatedAt ?? replacement?.createdAt ?? null;
+  const elapsedMs = rotatedAt ? Date.now() - rotatedAt.getTime() : Number.POSITIVE_INFINITY;
+
+  const replacementIsUnusedAndActive =
+    replacement !== null &&
+    replacement.revokedAt === null &&
+    replacement.replacedBy === null;
+
+  if (elapsedMs <= windowMs && replacementIsUnusedAndActive) {
+    throw ApiError.conflict(
+      "Refresh token was concurrently rotated; retry with the updated session cookie",
+      "REFRESH_RACE"
+    );
+  }
+
+  return revokeFamilyOnReuse(tokenDoc, meta);
+}
+
 export async function refreshSession(
   rawRefreshToken: string | undefined,
   meta: SessionMeta = {}
@@ -265,21 +329,7 @@ export async function refreshSession(
   }
 
   if (existing.replacedBy) {
-    await RefreshTokenModel.updateMany(
-      { familyId: existing.familyId, revokedAt: null },
-      { $set: { revokedAt: new Date() } }
-    );
-    await recordAuditLog({
-      actor: String(existing.user),
-      action: "auth.refresh.reuse_detected",
-      target: existing.familyId,
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-    });
-    throw ApiError.unauthorized(
-      "Refresh token reuse detected",
-      "REFRESH_REUSE_DETECTED"
-    );
+    return handleAlreadyRotatedToken(existing, meta);
   }
 
   const user = await UserModel.findById(existing.user);
@@ -289,28 +339,19 @@ export async function refreshSession(
 
   const nextRawToken = generateOpaqueToken();
   const nextTokenHash = hashOpaqueToken(nextRawToken);
+  const rotatedAt = new Date();
 
   const claimed = await RefreshTokenModel.findOneAndUpdate(
     { _id: existing._id, replacedBy: null, revokedAt: null },
-    { $set: { replacedBy: nextTokenHash } }
+    { $set: { replacedBy: nextTokenHash, rotatedAt } }
   );
 
   if (!claimed) {
-    await RefreshTokenModel.updateMany(
-      { familyId: existing.familyId, revokedAt: null },
-      { $set: { revokedAt: new Date() } }
-    );
-    await recordAuditLog({
-      actor: String(existing.user),
-      action: "auth.refresh.reuse_detected",
-      target: existing.familyId,
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-    });
-    throw ApiError.unauthorized(
-      "Refresh token reuse detected",
-      "REFRESH_REUSE_DETECTED"
-    );
+    const fresh = await RefreshTokenModel.findById(existing._id);
+    if (!fresh) {
+      throw ApiError.unauthorized("Invalid refresh session", "INVALID_REFRESH_TOKEN");
+    }
+    return handleAlreadyRotatedToken(fresh, meta);
   }
 
   const ttlDays = getRefreshTokenTtlDays();
