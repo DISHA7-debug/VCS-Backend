@@ -110,7 +110,7 @@ Path rules: forward slashes, relative, no leading `/`, no `..`, no empty or `.` 
 - `GET /repos/:o/:n/commits/:hash`
 - `GET /repos/:o/:n/compare/:base...:head`
 - `GET /repos/:o/:n/tree/:ref/*path`
-- `GET /repos/:o/:n/blob/:ref/*path` (text up to 1 MB inline; otherwise a presigned URL)
+- `GET /repos/:o/:n/blob/:ref/*path` (UTF-8 text up to 1 MB inline in JSON `{ mode: "inline" }` or `Content-Type: text/plain; charset=utf-8` with `?raw=1`, always `X-Content-Type-Options: nosniff` and never `text/html`; binary, >1 MB, or `?download=1` returns a presigned attachment URL)
 - `POST /repos/:o/:n/push/init`, `POST /repos/:o/:n/push/finalize`
 - `GET /repos/:o/:n/pull/plan?branch=&have=`, `POST /repos/:o/:n/blobs/download-urls`
 
@@ -174,7 +174,7 @@ Tree diff: compare path to blob maps of two commits to classify added / removed 
 
 ### 7.5 Heatmap
 
-On finalize, increment `ActivityDaily{user, date}` by number of new commits authored by that user. `GET /users/:username/activity?from=&to=` returns up to 365 rows, cached 5 minutes.
+On finalize, increment `ActivityDaily{user, date}` (`publicCount` or `privateCount`) on the **server UTC receive date** attributed strictly to the authenticated pusher (never client-supplied timestamps or author fields). `GET /users/:username/activity?from=&to=` (max 366 days) omits zero-count days and enforces strict privacy: **private-repo counts are visible only to the profile owner**, and a Personal Access Token never exposes private-repo counts without an explicit `repo:read` scope (e.g., `user:read`-only PATs never expose private counts). Cached 5 minutes per viewer visibility level in Phase 4.
 
 ### 7.6 Notifications
 

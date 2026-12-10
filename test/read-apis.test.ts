@@ -357,7 +357,7 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
     expect(subTree.body.entries).toHaveLength(1);
     expect(subTree.body.entries[0].path).toBe("assets/logo.bin");
 
-    // 5. Blob inline (including .html -> returned safely as JSON + nosniff, never text/html)
+    // 5. Blob inline (including .html -> returned safely as JSON + nosniff, and text/plain + nosniff on ?raw=1, never text/html)
     const htmlBlob = await request(app).get(
       "/api/v1/repos/alice/web-app/blob/main/public/index.html"
     );
@@ -367,6 +367,15 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
     expect(htmlBlob.headers["x-content-type-options"]).toBe("nosniff");
     expect(htmlBlob.body.mode).toBe("inline");
     expect(htmlBlob.body.content).toBe("<script>alert(1)</script>");
+
+    const rawHtmlBlob = await request(app).get(
+      "/api/v1/repos/alice/web-app/blob/main/public/index.html?raw=1"
+    );
+    expect(rawHtmlBlob.status).toBe(200);
+    expect(rawHtmlBlob.headers["content-type"]).toContain("text/plain");
+    expect(rawHtmlBlob.headers["content-type"]).not.toContain("text/html");
+    expect(rawHtmlBlob.headers["x-content-type-options"]).toBe("nosniff");
+    expect(rawHtmlBlob.text).toBe("<script>alert(1)</script>");
 
     // 6. Binary blob -> never inlined; presigned URL + attachment + nosniff
     const binBlob = await request(app).get(

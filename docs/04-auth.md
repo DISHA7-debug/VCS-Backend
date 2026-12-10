@@ -85,6 +85,7 @@ Cookie flags for the refresh cookie: `HttpOnly; Secure; Path=/api/v1/auth; SameS
 - `reposphere login` prompts for a token (MVP). Stretch: **device authorization flow** (CLI shows a code, user approves in the browser).
 - The CLI stores the token in a user-level config file with permission 0600 and never inside a repository directory.
 - Server middleware accepts either a JWT or a PAT in `Authorization: Bearer`, tells them apart by the `rsp_` prefix, and applies scope checks for PATs.
+- **Activity privacy rule:** Private-repo activity counts on `GET /api/v1/users/:username/activity` are visible only to the profile owner (0-count days are omitted for all non-owners), and a PAT never exposes private-repo counts without an explicit `repo:read` scope (for example, a `user:read`-only PAT only sees public counts).
 
 ## 11. Authorization model
 

@@ -107,6 +107,7 @@ Run the worker as a separate process from the same codebase. Set concurrency per
 - `compression` for JSON responses; skip for already-compressed payloads.
 - Keep-alive enabled; sensible server timeouts.
 - Avoid blocking the event loop: no synchronous crypto or large `JSON.parse` on the request path; hash large files in streams on the CLI; run heavy diffs in a worker thread or job if inputs are large.
+- **Compare diff backlog (Phase 4):** Cache `GET /repos/:owner/:name/compare/:range` line diffs in Redis keyed per immutable blob pair (`diff:{repoId}:{blobA}:{blobB}`, 24h TTL) and move heavy diff computation to a Node worker thread or BullMQ worker if latency thresholds are exceeded under load.
 - Use ETags/conditional requests for repo and commit reads where useful.
 - Frontend side: TanStack Query caching, route-level code splitting, virtualized long lists (commits, files), debounced search.
 

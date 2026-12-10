@@ -140,6 +140,7 @@ describe("Phase 2D (b): ActivityDaily tracking and privacy-aware activity heatma
   let aliceToken = "";
   let bobToken = "";
   let aliceReadPat = "";
+  let aliceUserReadOnlyPat = "";
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
@@ -222,6 +223,12 @@ describe("Phase 2D (b): ActivityDaily tracking and privacy-aware activity heatma
       .set("Authorization", `Bearer ${aliceToken}`)
       .send({ name: "activity-read", scopes: ["repo:read"] });
     aliceReadPat = pat.body.token;
+
+    const userOnlyPat = await request(app)
+      .post("/api/v1/me/tokens")
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({ name: "user-read-only", scopes: ["user:read"] });
+    aliceUserReadOnlyPat = userOnlyPat.body.token;
   });
 
   it("credits only server UTC receive date to the authenticated pusher even on backdated/spoofed commits and isolates private repo activity", async () => {
@@ -337,7 +344,7 @@ describe("Phase 2D (b): ActivityDaily tracking and privacy-aware activity heatma
     expect(bobView.body.totalCommits).toBe(2);
     expect(bobView.body.items).toEqual([{ date: todayUtc, count: 2 }]);
 
-    // 4. Alice (via JWT or repo:read PAT) sees ALL 5 commits (2 public + 3 private)
+    // 4. Alice (via JWT or explicit repo:read PAT) sees ALL 5 commits (2 public + 3 private)
     const aliceSelfJwt = await request(app)
       .get("/api/v1/users/alice/activity")
       .set("Authorization", `Bearer ${aliceToken}`);
@@ -350,6 +357,14 @@ describe("Phase 2D (b): ActivityDaily tracking and privacy-aware activity heatma
       .set("Authorization", `Bearer ${aliceReadPat}`);
     expect(aliceSelfPat.status).toBe(200);
     expect(aliceSelfPat.body.totalCommits).toBe(5);
+
+    // 5. Alice's PAT WITHOUT explicit repo:read scope (e.g. user:read only) NEVER exposes private counts
+    const aliceUnscopedPat = await request(app)
+      .get("/api/v1/users/alice/activity")
+      .set("Authorization", `Bearer ${aliceUserReadOnlyPat}`);
+    expect(aliceUnscopedPat.status).toBe(200);
+    expect(aliceUnscopedPat.body.totalCommits).toBe(2);
+    expect(aliceUnscopedPat.body.items).toEqual([{ date: todayUtc, count: 2 }]);
   });
 
   it("enforces max 366-day range and omits private-only days from non-owners completely", async () => {
