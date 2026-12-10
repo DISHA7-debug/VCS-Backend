@@ -42,7 +42,8 @@ export function createAuthRouter(limiters: RateLimiters = rateLimiters): Router 
   );
   authRouter.post(
     "/refresh",
-    limiters.medium,
+    limiters.refresh,
+    limiters.refreshFailures,
     validate(emptyAuthSchema),
     asyncHandler(refreshController)
   );

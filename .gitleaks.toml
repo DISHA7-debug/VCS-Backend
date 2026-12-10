@@ -1,5 +1,11 @@
 title = "RepoSphere Gitleaks Configuration"
 
+[extend]
+useDefault = true
+
 [allowlist]
-description = "Allowlist verified non-secret test fixture false positive in commit f3683e26"
+description = "Allowlist ONLY verified test-fixture false positive fingerprint f3683e2615e443805623f919699f46025075650b:test/validate.test.ts:generic-api-key:12"
+condition = "AND"
 commits = ["f3683e2615e443805623f919699f46025075650b"]
+paths = ['^test/validate\.test\.ts$']
+regexes = ['^0123456789abcdef0123456789abcdef$']
