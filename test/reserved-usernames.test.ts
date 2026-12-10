@@ -85,14 +85,13 @@ describe("Reserved usernames (case-insensitive) & slash-free branch names", () =
       expect(res.status).toBe(400);
     }
 
-    // Legacy POST /signup delegates through registerUser and also rejects reserved names
+    // Legacy POST /signup is removed (returns 404)
     const legacyRes = await request(app).post("/signup").send({
       username: "Admin",
       email: "legacy-admin@example.com",
       password: "Strong!Password2026",
     });
-    expect(legacyRes.status).toBe(400);
-    expect(legacyRes.body.error.code).toBe("RESERVED_USERNAME");
+    expect(legacyRes.status).toBe(404);
   });
 
   it("rejects reserved usernames on PATCH /api/v1/me username changes while allowing valid unique renames", async () => {

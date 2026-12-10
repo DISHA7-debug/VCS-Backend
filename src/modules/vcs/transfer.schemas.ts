@@ -1,5 +1,5 @@
 import { LIMITS } from "../../config/constants";
-import { emptyQuerySchema } from "../../schemas/legacy.schemas";
+import { emptyQuerySchema } from "../../schemas/common.schemas";
 import { z } from "zod";
 import { ownerRepoParamsSchema } from "../repos/repos.schemas";
 

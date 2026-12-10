@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PAT_SCOPES } from "../../db/models/PersonalAccessToken";
-import { emptyQuerySchema, idParamsSchema } from "../../schemas/legacy.schemas";
+import { emptyQuerySchema, idParamsSchema } from "../../schemas/common.schemas";
 
 export const createPatSchema = {
   body: z

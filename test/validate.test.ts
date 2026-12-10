@@ -31,8 +31,8 @@ describe("Task 1.4: zod request validation middleware", () => {
     vi.restoreAllMocks();
   });
 
-  it("rejects invalid signup payload and unknown keys with 400 VALIDATION_ERROR and details", async () => {
-    const res = await request(app).post("/signup").send({
+  it("rejects invalid register payload and unknown keys with 400 VALIDATION_ERROR and details", async () => {
+    const res = await request(app).post("/api/v1/auth/register").send({
       username: "ab",
       email: "not-an-email",
       password: "123",
@@ -47,21 +47,23 @@ describe("Task 1.4: zod request validation middleware", () => {
   });
 
   it("rejects invalid ObjectId params with 400 VALIDATION_ERROR", async () => {
-    const res = await request(app).get("/repo/not-a-valid-objectid");
+    const res = await request(app)
+      .delete("/api/v1/me/tokens/not-a-valid-objectid")
+      .set("Authorization", `Bearer ${validToken}`);
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("VALIDATION_ERROR");
     expect(res.body.error.details[0].field).toBe("id");
   });
 
-  it("rejects unknown query params on GET /repo/all", async () => {
-    const res = await request(app).get("/repo/all?evil=1");
+  it("rejects unknown query params on GET /api/v1/repos", async () => {
+    const res = await request(app).get("/api/v1/repos?evil=1");
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("VALIDATION_ERROR");
   });
 
-  it("rejects invalid repository name and unknown body keys on POST /repo/create", async () => {
+  it("rejects invalid repository name and unknown body keys on POST /api/v1/repos", async () => {
     const res = await request(app)
-      .post("/repo/create")
+      .post("/api/v1/repos")
       .set("Authorization", `Bearer ${validToken}`)
       .send({
         name: "bad repo name with spaces!",
@@ -72,13 +74,13 @@ describe("Task 1.4: zod request validation middleware", () => {
     expect(res.body.error.code).toBe("VALIDATION_ERROR");
   });
 
-  it("rejects issue creation missing repoId or with invalid status", async () => {
+  it("rejects issue creation with invalid payload or unknown keys on /api/v1/repos/:owner/:name/issues", async () => {
     const res = await request(app)
-      .post("/issue/create")
+      .post("/api/v1/repos/alice/alpha/issues")
       .set("Authorization", `Bearer ${validToken}`)
       .send({
-        title: "Valid title",
-        status: "invalid-state",
+        title: "",
+        unexpectedKey: true,
       });
 
     expect(res.status).toBe(400);

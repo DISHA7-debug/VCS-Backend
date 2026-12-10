@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LIMITS } from "../../config/constants";
-import { emptyBodySchema, emptyQuerySchema } from "../../schemas/legacy.schemas";
+import { emptyBodySchema, emptyQuerySchema } from "../../schemas/common.schemas";
 
 const repoNameSchema = z
   .string()

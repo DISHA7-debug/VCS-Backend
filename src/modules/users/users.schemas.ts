@@ -1,7 +1,7 @@
 import { USERNAME_REGEX, isReservedUsername } from "@reposphere/core";
 import { z } from "zod";
 import { LIMITS } from "../../config/constants";
-import { emptyQuerySchema } from "../../schemas/legacy.schemas";
+import { emptyQuerySchema } from "../../schemas/common.schemas";
 
 export const usernameParamsSchema = {
   params: z

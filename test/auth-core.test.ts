@@ -185,21 +185,18 @@ describe("Task 1.6 (Part 1): Core auth (argon2id, register, login, refresh, logo
     }
   });
 
-  it("emits Deprecation header on legacy /signup and /login thin wrappers", async () => {
+  it("returns 404 for removed legacy /signup and /login compatibility routes", async () => {
     const signup = await request(app).post("/signup").send({
       username: "legacyuser",
       email: "legacy@example.com",
       password: "LegacyStrong!Password2026",
     });
-    expect(signup.status).toBe(201);
-    expect(signup.headers.deprecation).toBe("true");
-    expect(signup.headers.link).toContain("/api/v1");
+    expect(signup.status).toBe(404);
 
     const login = await request(app).post("/login").send({
       email: "legacy@example.com",
       password: "LegacyStrong!Password2026",
     });
-    expect(login.status).toBe(200);
-    expect(login.headers.deprecation).toBe("true");
+    expect(login.status).toBe(404);
   });
 });

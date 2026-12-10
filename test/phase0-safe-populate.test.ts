@@ -4,11 +4,13 @@ import { startTestContext, type TestContext } from "./helpers/testServer";
 
 import { UserModel as User } from "../src/db/models/User";
 import { RepositoryModel as Repository } from "../src/db/models/Repository";
+import { setMailSender } from "../src/services/mail/MailSender";
 
-describe("Phase 0.1: safe populate, password select:false, and email stripping", () => {
+describe("Safe populate, password select:false, and email stripping on /api/v1", () => {
   let ctx: TestContext;
 
   beforeAll(async () => {
+    setMailSender({ async send() {} });
     ctx = await startTestContext("p0_1");
   });
 
@@ -20,54 +22,48 @@ describe("Phase 0.1: safe populate, password select:false, and email stripping",
     await Promise.all([User.deleteMany({}), Repository.deleteMany({})]);
   });
 
-  it("never returns password hash or email in /repo/* responses", async () => {
-    const signup = await ctx.request("POST", "/signup", {
+  it("never returns password hash or email in /api/v1/repos responses", async () => {
+    const reg = await ctx.request("POST", "/api/v1/auth/register", {
       body: {
         username: "alice",
         email: "alice@example.com",
         password: "SecretPassword123!",
       },
     });
-    assert.equal(signup.status, 201);
-    const { userId: aliceId, token } = signup.body as { userId: string; token: string };
+    assert.equal(reg.status, 201);
+    const { accessToken: token } = reg.body as { accessToken: string };
+    await User.updateOne({ username: "alice" }, { $set: { emailVerified: true } });
 
-    const created = await ctx.request("POST", "/repo/create", {
+    const created = await ctx.request("POST", "/api/v1/repos", {
       token,
       body: {
-        owner: aliceId,
         name: "alice-repo",
         description: "Test repo",
-        visibility: true,
+        visibility: "public",
       },
     });
     assert.equal(created.status, 201);
-    const repoId = (created.body as { repositoryID: string }).repositoryID;
 
-    const allRes = await ctx.request("GET", "/repo/all");
-    const allRepos = allRes.body as Array<{ owner: Record<string, unknown> }>;
+    const allRes = await ctx.request("GET", "/api/v1/repos");
+    const allRepos = (allRes.body as { items: Array<{ owner: Record<string, unknown> }> })
+      .items;
     assert.equal(allRes.status, 200);
     assert.equal(allRepos.length, 1);
     assert.equal(allRepos[0]?.owner.username, "alice");
-    assert.equal(allRepos[0]?.owner.password, undefined);
+    assert.equal(allRepos[0]?.owner.passwordHash, undefined);
     assert.equal(allRepos[0]?.owner.email, undefined);
 
-    const byIdRes = await ctx.request("GET", `/repo/${repoId}`);
-    const byIdRepos = byIdRes.body as Array<{ owner: Record<string, unknown> }>;
-    assert.equal(byIdRes.status, 200);
-    assert.equal(byIdRepos[0]?.owner.username, "alice");
-    assert.equal(byIdRepos[0]?.owner.password, undefined);
-    assert.equal(byIdRepos[0]?.owner.email, undefined);
-
-    const byNameRes = await ctx.request("GET", "/repo/name/alice-repo");
-    const byNameRepos = byNameRes.body as Array<{ owner: Record<string, unknown> }>;
+    const byNameRes = await ctx.request("GET", "/api/v1/repos/alice/alice-repo");
+    const repoObj = (byNameRes.body as { repository: { owner: Record<string, unknown> } })
+      .repository;
     assert.equal(byNameRes.status, 200);
-    assert.equal(byNameRepos[0]?.owner.username, "alice");
-    assert.equal(byNameRepos[0]?.owner.password, undefined);
-    assert.equal(byNameRepos[0]?.owner.email, undefined);
+    assert.equal(repoObj.owner.username, "alice");
+    assert.equal(repoObj.owner.passwordHash, undefined);
+    assert.equal(repoObj.owner.email, undefined);
   });
 
-  it("keeps password select:false on Mongoose queries while login still works", async () => {
-    await ctx.request("POST", "/signup", {
+  it("keeps password select:false on Mongoose queries while /api/v1/auth/login still works", async () => {
+    await ctx.request("POST", "/api/v1/auth/register", {
       body: {
         username: "bob",
         email: "bob@example.com",
@@ -78,31 +74,32 @@ describe("Phase 0.1: safe populate, password select:false, and email stripping",
     const userDoc = await User.findOne({ username: "bob" });
     assert.equal(userDoc?.passwordHash, undefined);
 
-    const loginOk = await ctx.request("POST", "/login", {
+    const loginOk = await ctx.request("POST", "/api/v1/auth/login", {
       body: { email: "bob@example.com", password: "BobPassword123!" },
     });
     assert.equal(loginOk.status, 200);
-    assert.ok((loginOk.body as { token?: string }).token);
+    assert.ok((loginOk.body as { accessToken?: string }).accessToken);
   });
 
-  it("removes GET /allUsers and strips email & password from GET /userProfile/:id", async () => {
-    const signup = await ctx.request("POST", "/signup", {
+  it("returns 404 for removed legacy user/repo endpoints and strips email from GET /api/v1/users/:username", async () => {
+    const reg = await ctx.request("POST", "/api/v1/auth/register", {
       body: {
         username: "carol",
         email: "carol@example.com",
         password: "CarolPassword123!",
       },
     });
-    const carolId = (signup.body as { userId: string }).userId;
+    const carolId = (reg.body as { user: { id: string } }).user.id;
 
-    const allUsersRes = await ctx.request("GET", "/allUsers");
-    assert.equal(allUsersRes.status, 404);
+    assert.equal((await ctx.request("GET", "/allUsers")).status, 404);
+    assert.equal((await ctx.request("GET", `/userProfile/${carolId}`)).status, 404);
+    assert.equal((await ctx.request("GET", "/repo/all")).status, 404);
 
-    const profileRes = await ctx.request("GET", `/userProfile/${carolId}`);
-    const profile = profileRes.body as Record<string, unknown>;
+    const profileRes = await ctx.request("GET", "/api/v1/users/carol");
+    const profile = (profileRes.body as { user: Record<string, unknown> }).user;
     assert.equal(profileRes.status, 200);
     assert.equal(profile.username, "carol");
     assert.equal(profile.email, undefined);
-    assert.equal(profile.password, undefined);
+    assert.equal(profile.passwordHash, undefined);
   });
 });
