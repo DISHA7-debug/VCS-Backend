@@ -21,9 +21,15 @@ export async function updateMeController(
   res: Response
 ): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
+  const body = (res.locals.validated?.body ?? req.body) as {
+    username?: string;
+    bio?: string;
+    avatarUrl?: string;
+  };
   const user = await updateSelfProfile(req.user!.id, {
-    bio: req.body.bio,
-    avatarUrl: req.body.avatarUrl,
+    username: body.username,
+    bio: body.bio,
+    avatarUrl: body.avatarUrl,
   });
   res.status(200).json({ user });
 }

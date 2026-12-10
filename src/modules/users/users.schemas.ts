@@ -1,3 +1,4 @@
+import { USERNAME_REGEX, isReservedUsername } from "@reposphere/core";
 import { z } from "zod";
 import { LIMITS } from "../../config/constants";
 import { emptyQuerySchema } from "../../schemas/legacy.schemas";
@@ -9,7 +10,7 @@ export const usernameParamsSchema = {
         .string()
         .trim()
         .toLowerCase()
-        .regex(/^[a-z0-9-]{3,39}$/, "Invalid username"),
+        .regex(USERNAME_REGEX, "Invalid username"),
     })
     .strict(),
   query: emptyQuerySchema,
@@ -38,6 +39,19 @@ export const userActivitySchema = {
 export const updateMeSchema = {
   body: z
     .object({
+      username: z
+        .string()
+        .trim()
+        .toLowerCase()
+        .regex(
+          USERNAME_REGEX,
+          "Username must be 3-39 lowercase letters, numbers, or hyphens"
+        )
+        .refine(
+          (value) => !isReservedUsername(value),
+          "This username is reserved"
+        )
+        .optional(),
       bio: z.string().trim().max(300).optional(),
       avatarUrl: z
         .string()
@@ -54,8 +68,15 @@ export const updateMeSchema = {
     })
     .strict()
     .refine(
-      (data) => data.bio !== undefined || data.avatarUrl !== undefined,
-      { message: "At least one updatable field (bio or avatarUrl) is required" }
+      (data) =>
+        data.username !== undefined ||
+        data.bio !== undefined ||
+        data.avatarUrl !== undefined,
+      {
+        message:
+          "At least one updatable field (username, bio, or avatarUrl) is required",
+      }
     ),
   query: emptyQuerySchema,
 };
+

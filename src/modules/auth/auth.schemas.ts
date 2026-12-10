@@ -1,3 +1,4 @@
+import { USERNAME_REGEX, isReservedUsername } from "@reposphere/core";
 import { z } from "zod";
 import { emptyQuerySchema } from "../../schemas/legacy.schemas";
 
@@ -9,8 +10,12 @@ export const registerSchema = {
         .trim()
         .toLowerCase()
         .regex(
-          /^[a-z0-9-]{3,39}$/,
+          USERNAME_REGEX,
           "Username must be 3-39 lowercase letters, numbers, or hyphens"
+        )
+        .refine(
+          (value) => !isReservedUsername(value),
+          "This username is reserved"
         ),
       email: z.string().trim().toLowerCase().email(),
       password: z.string().min(10).max(128),

@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  CoreValidationError,
   SHA256_HEX_REGEX,
   assertSha256Hex,
   hashBlob,
   sortTreeEntries,
+  validateBranchNameCore,
   type TreeEntry,
 } from "@reposphere/core";
 import { atomicWriteFile, hashBlobFile, safeReadJson } from "./fs-utils";
@@ -17,22 +19,15 @@ import {
   type StagingIndex,
 } from "./types";
 
-const BRANCH_NAME_REGEX = /^[A-Za-z0-9._/-]{1,120}$/;
-
 export function assertValidBranchName(rawName: string): string {
-  const name = rawName.trim();
-  if (
-    !BRANCH_NAME_REGEX.test(name) ||
-    name.startsWith("/") ||
-    name.endsWith("/") ||
-    name.startsWith(".") ||
-    name.includes("..") ||
-    name.includes("//") ||
-    name.endsWith(".lock")
-  ) {
-    throw new CliError("INVALID_BRANCH_NAME", `Invalid branch name '${rawName}'`);
+  try {
+    return validateBranchNameCore(rawName);
+  } catch (err) {
+    if (err instanceof CoreValidationError) {
+      throw new CliError("INVALID_BRANCH_NAME", err.message);
+    }
+    throw err;
   }
-  return name;
 }
 
 export function reposphereDir(repoRoot: string): string {

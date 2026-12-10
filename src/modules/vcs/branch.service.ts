@@ -1,4 +1,4 @@
-import { isSha256Hex } from "@reposphere/core";
+import { CoreValidationError, isSha256Hex, validateBranchNameCore } from "@reposphere/core";
 import { LIMITS } from "../../config/constants";
 import { BranchModel, type BranchDocument } from "../../db/models/Branch";
 import { CommitModel } from "../../db/models/Commit";
@@ -6,25 +6,15 @@ import { RepositoryModel } from "../../db/models/Repository";
 import { ApiError } from "../../utils/apiError";
 import { isMongoDuplicateKey } from "../../utils/mongo";
 
-const BRANCH_NAME_REGEX = /^[A-Za-z0-9._/-]{1,120}$/;
-
 export function validateBranchName(rawName: string): string {
-  const name = rawName.trim();
-  if (
-    !BRANCH_NAME_REGEX.test(name) ||
-    name.startsWith("/") ||
-    name.endsWith("/") ||
-    name.startsWith(".") ||
-    name.includes("..") ||
-    name.includes("//") ||
-    name.endsWith(".lock")
-  ) {
-    throw ApiError.badRequest(
-      "INVALID_BRANCH_NAME",
-      `Invalid branch name '${rawName}'`
-    );
+  try {
+    return validateBranchNameCore(rawName);
+  } catch (err) {
+    if (err instanceof CoreValidationError) {
+      throw ApiError.badRequest("INVALID_BRANCH_NAME", err.message);
+    }
+    throw err;
   }
-  return name;
 }
 
 export async function listRepoBranches(repoId: string): Promise<BranchDocument[]> {
