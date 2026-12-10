@@ -25,6 +25,7 @@ Every item below is a **hard release gate** before exposing the backend publicly
 
 ## 5. Authentication, Email & Secrets (Blocking)
 - [ ] **Environment & secrets hygiene:** Strong random `JWT_ACCESS_SECRET` and `REFRESH_TOKEN_PEPPER` (`openssl rand -hex 32`), `NODE_ENV=production` (enforcing `Secure` cookies and HSTS), and strict `CORS_ORIGINS` (zero `*` or localhost origins).
+- [ ] **Same-site custom domain for the refresh cookie:** Host frontend and API under the same registrable site (e.g., `app.<domain>` and `api.<domain>`) with `COOKIE_DOMAIN` and `SameSite=Lax` so browsers never block the `HttpOnly` refresh cookie as cross-site.
 - [ ] **Transactional email via AWS SES:** Swap local SMTP/Mailpit for production SES sender with SPF/DKIM/DMARC verified; keep `REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS=true`.
 - [ ] **IAM & least privilege:** Production API runs under an IAM role scoped solely to `s3:PutObject`, `s3:GetObject`, `s3:HeadObject`, `s3:DeleteObject`, and `s3:ListBucket` on the dedicated RepoSphere bucket + `ses:SendEmail`.
 - [ ] **HTTPS enforcement:** TLS termination active on API and frontend; CLI rejects non-HTTPS remotes outside localhost.

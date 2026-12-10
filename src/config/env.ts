@@ -26,6 +26,12 @@ export const envSchema = z.object({
     .min(32, "REFRESH_TOKEN_PEPPER must be at least 32 characters"),
   ACCESS_TOKEN_TTL: z.string().min(1).default("15m"),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  REFRESH_RACE_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(60_000)
+    .default(10_000),
 
   CORS_ORIGINS: z.string().min(1).default("http://localhost:5173"),
   COOKIE_DOMAIN: optionalString(),
@@ -72,6 +78,18 @@ export type Env = z.infer<typeof envSchema>;
 
 export const DEFAULT_REPO_QUOTA_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_USER_QUOTA_BYTES = 500 * 1024 * 1024;
+export const DEFAULT_REFRESH_RACE_WINDOW_MS = 10_000;
+
+export function getRefreshRaceWindowMs(): number {
+  const raw = process.env.REFRESH_RACE_WINDOW_MS;
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_REFRESH_RACE_WINDOW_MS;
+  }
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 60_000
+    ? parsed
+    : DEFAULT_REFRESH_RACE_WINDOW_MS;
+}
 
 export function getRepoQuotaBytes(): number {
   const parsed = Number(process.env.REPO_QUOTA_BYTES);

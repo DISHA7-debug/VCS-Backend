@@ -66,7 +66,7 @@ describe("Task 1.6 (Part 2): Refresh reuse detection, logout-all, sessions, audi
     );
     expect(token1).toBeTruthy();
 
-    // Legitimate rotation: token1 -> token2
+    // Legitimate rotation: token1 -> token2 -> token3 (replacement token2 is now used)
     const rotRes = await request(app)
       .post("/api/v1/auth/refresh")
       .set("Cookie", `rsp_refresh=${token1}`);
@@ -78,17 +78,27 @@ describe("Task 1.6 (Part 2): Refresh reuse detection, logout-all, sessions, audi
     expect(token2).toBeTruthy();
     expect(token2).not.toBe(token1);
 
-    // Replay of old token1 triggers reuse detection and revokes token2 as well
+    const rot2Res = await request(app)
+      .post("/api/v1/auth/refresh")
+      .set("Cookie", `rsp_refresh=${token2}`);
+    expect(rot2Res.status).toBe(200);
+    const token3 = extractCookieValue(
+      rot2Res.headers["set-cookie"] as unknown as string[],
+      "rsp_refresh"
+    );
+    expect(token3).toBeTruthy();
+
+    // Replay of old token1 after its replacement was already used triggers reuse detection and revokes token3 too
     const replayRes = await request(app)
       .post("/api/v1/auth/refresh")
       .set("Cookie", `rsp_refresh=${token1}`);
     expect(replayRes.status).toBe(401);
     expect(replayRes.body.error.code).toBe("REFRESH_REUSE_DETECTED");
 
-    // Newer legitimate token2 must now also fail because entire family is revoked
+    // Newer legitimate token3 must now also fail because entire family is revoked
     const afterReuseRes = await request(app)
       .post("/api/v1/auth/refresh")
-      .set("Cookie", `rsp_refresh=${token2}`);
+      .set("Cookie", `rsp_refresh=${token3}`);
     expect(afterReuseRes.status).toBe(401);
 
     const audit = await AuditLogModel.findOne({

@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { ApiError } from "../../utils/apiError";
 import {
   listUserSessions,
   loginUser,
@@ -67,7 +68,11 @@ export async function refreshController(req: Request, res: Response): Promise<vo
       user: result.user,
     });
   } catch (err) {
-    clearRefreshCookie(res);
+    if (
+      !(err instanceof ApiError && err.statusCode === 409 && err.code === "REFRESH_RACE")
+    ) {
+      clearRefreshCookie(res);
+    }
     throw err;
   }
 }
