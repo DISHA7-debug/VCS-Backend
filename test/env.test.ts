@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { parseEnv } from "../src/config/env";
+import { getTrustProxySetting, parseEnv } from "../src/config/env";
 
 const VALID_BASE_ENV: Record<string, string> = {
   NODE_ENV: "development",
@@ -33,8 +33,21 @@ describe("src/config/env", () => {
     expect(parsed.PORT).toBe(3002);
     expect(parsed.REFRESH_TOKEN_TTL_DAYS).toBe(30);
     expect(parsed.COOKIE_DOMAIN).toBeUndefined();
+    expect(parsed.TRUST_PROXY).toBe(false);
     expect(parsed.GITHUB_CLIENT_ID).toBeUndefined();
     expect(parsed.S3_BUCKET).toBe("reposphere-local");
+  });
+
+  it("parses TRUST_PROXY defaults, hop counts, and named subnets while rejecting permissive true", () => {
+    expect(parseEnv({ ...VALID_BASE_ENV, TRUST_PROXY: "false" }).TRUST_PROXY).toBe(false);
+    expect(parseEnv({ ...VALID_BASE_ENV, TRUST_PROXY: "1" }).TRUST_PROXY).toBe(1);
+    expect(parseEnv({ ...VALID_BASE_ENV, TRUST_PROXY: "2" }).TRUST_PROXY).toBe(2);
+    expect(parseEnv({ ...VALID_BASE_ENV, TRUST_PROXY: "loopback" }).TRUST_PROXY).toBe("loopback");
+    expect(getTrustProxySetting(undefined)).toBe(false);
+    expect(getTrustProxySetting("1")).toBe(1);
+
+    expect(() => parseEnv({ ...VALID_BASE_ENV, TRUST_PROXY: "true" })).toThrow(/TRUST_PROXY/);
+    expect(() => parseEnv({ ...VALID_BASE_ENV, TRUST_PROXY: "invalid" })).toThrow(/TRUST_PROXY/);
   });
 
   it("rejects missing required variables", () => {
@@ -55,9 +68,9 @@ describe("src/config/env", () => {
   });
 
   it("rejects invalid MONGODB_URI scheme", () => {
-    expect(() =>
-      parseEnv({ ...VALID_BASE_ENV, MONGODB_URI: "http://localhost:27017" })
-    ).toThrow(/MONGODB_URI/);
+    expect(() => parseEnv({ ...VALID_BASE_ENV, MONGODB_URI: "http://localhost:27017" })).toThrow(
+      /MONGODB_URI/
+    );
   });
 
   it("refuses to start server when required env is missing", () => {

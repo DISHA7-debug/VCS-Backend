@@ -26,15 +26,24 @@ export const envSchema = z.object({
     .min(32, "REFRESH_TOKEN_PEPPER must be at least 32 characters"),
   ACCESS_TOKEN_TTL: z.string().min(1).default("15m"),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
-  REFRESH_RACE_WINDOW_MS: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(60_000)
-    .default(10_000),
+  REFRESH_RACE_WINDOW_MS: z.coerce.number().int().min(0).max(60_000).default(10_000),
 
   CORS_ORIGINS: z.string().min(1).default("http://localhost:5173"),
   COOKIE_DOMAIN: optionalString(),
+  TRUST_PROXY: z
+    .unknown()
+    .default("false")
+    .transform((val, ctx) => {
+      const parsed = parseTrustProxyValue(val);
+      if (!parsed.ok) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: parsed.message,
+        });
+        return z.NEVER;
+      }
+      return parsed.value;
+    }),
 
   S3_BUCKET: z.string({ error: "S3_BUCKET is required" }).min(1, "S3_BUCKET is required"),
   S3_REGION: z.string({ error: "S3_REGION is required" }).min(1, "S3_REGION is required"),
@@ -53,14 +62,11 @@ export const envSchema = z.object({
   APP_URL: z.string().url().default("http://localhost:5173"),
   API_URL: z.string().url().default("http://localhost:3002"),
 
-  REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS: z.preprocess(
-    (val) => {
-      if (val === "true" || val === true) return true;
-      if (val === "false" || val === false) return false;
-      return undefined;
-    },
-    z.boolean().default(true)
-  ),
+  REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS: z.preprocess((val) => {
+    if (val === "true" || val === true) return true;
+    if (val === "false" || val === false) return false;
+    return undefined;
+  }, z.boolean().default(true)),
 
   REPO_QUOTA_BYTES: z.coerce
     .number()
@@ -75,10 +81,76 @@ export const envSchema = z.object({
 });
 
 export type Env = z.infer<typeof envSchema>;
+export type TrustProxySetting = boolean | number | string;
+
+const TRUST_PROXY_NAMED_SUBNETS = new Set(["loopback", "linklocal", "uniquelocal"]);
+
+function parseTrustProxyValue(
+  raw: unknown
+): { ok: true; value: TrustProxySetting } | { ok: false; message: string } {
+  if (raw === undefined || raw === null || raw === false) {
+    return { ok: true, value: false };
+  }
+
+  if (typeof raw === "number") {
+    if (raw === 0) return { ok: true, value: false };
+    if (Number.isInteger(raw) && raw >= 1 && raw <= 10) {
+      return { ok: true, value: raw };
+    }
+    return {
+      ok: false,
+      message: 'TRUST_PROXY must be "false", a hop count (1-10), or loopback/linklocal/uniquelocal',
+    };
+  }
+
+  if (typeof raw !== "string") {
+    return {
+      ok: false,
+      message: 'TRUST_PROXY must be "false", a hop count (1-10), or loopback/linklocal/uniquelocal',
+    };
+  }
+
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (trimmed === "" || lower === "false" || lower === "0") {
+    return { ok: true, value: false };
+  }
+
+  if (lower === "true") {
+    return {
+      ok: false,
+      message:
+        'TRUST_PROXY cannot be "true" (unbounded proxy trust); set a hop count like "1" (Render / AWS ALB) or "loopback"',
+    };
+  }
+
+  if (/^[1-9]\d*$/.test(trimmed)) {
+    const hops = Number(trimmed);
+    if (hops >= 1 && hops <= 10) {
+      return { ok: true, value: hops };
+    }
+  }
+
+  if (TRUST_PROXY_NAMED_SUBNETS.has(lower)) {
+    return { ok: true, value: lower };
+  }
+
+  return {
+    ok: false,
+    message: 'TRUST_PROXY must be "false", a hop count (1-10), or loopback/linklocal/uniquelocal',
+  };
+}
 
 export const DEFAULT_REPO_QUOTA_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_USER_QUOTA_BYTES = 500 * 1024 * 1024;
 export const DEFAULT_REFRESH_RACE_WINDOW_MS = 10_000;
+
+export function getTrustProxySetting(
+  raw: string | undefined = process.env.TRUST_PROXY
+): TrustProxySetting {
+  const parsed = parseTrustProxyValue(raw);
+  return parsed.ok ? parsed.value : false;
+}
 
 export function getRefreshRaceWindowMs(): number {
   const raw = process.env.REFRESH_RACE_WINDOW_MS;
