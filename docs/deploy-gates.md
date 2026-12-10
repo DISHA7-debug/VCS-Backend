@@ -5,7 +5,7 @@ Every item below is a **hard release gate** before exposing the backend publicly
 ---
 
 ## 1. Legacy Compatibility Removal (Blocking)
-- [ ] **Remove all legacy pre-v1 routes** listed in [`docs/legacy-routes.md`](./legacy-routes.md) once Phase 5 frontend migration (`/api/v1` + cookie auth + in-memory access token) is merged.
+- [x] **Remove all legacy pre-v1 routes** listed in [`docs/legacy-routes.md`](./legacy-routes.md) once Phase 5 frontend migration (`/api/v1` + cookie auth + in-memory access token) is merged.
 - [ ] **Socket.IO hardening / cutover:** Ensure Socket.IO remains disabled or upgraded with JWT handshake authentication + server-derived `user:<id>` rooms + strict CORS allowlist (Phase 3.5).
 
 ## 2. Background Workers & Storage Hygiene (Blocking)

@@ -1,6 +1,6 @@
 import { USERNAME_REGEX, isReservedUsername } from "@reposphere/core";
 import { z } from "zod";
-import { emptyQuerySchema } from "../../schemas/legacy.schemas";
+import { emptyQuerySchema } from "../../schemas/common.schemas";
 
 export const registerSchema = {
   body: z

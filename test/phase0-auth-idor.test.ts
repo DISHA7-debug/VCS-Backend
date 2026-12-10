@@ -5,11 +5,13 @@ import { startTestContext, type TestContext } from "./helpers/testServer";
 import { UserModel as User } from "../src/db/models/User";
 import { RepositoryModel as Repository } from "../src/db/models/Repository";
 import { IssueModel as Issue } from "../src/db/models/Issue";
+import { setMailSender } from "../src/services/mail/MailSender";
 
-describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix", () => {
+describe("Write auth guard, token-derived ownership, and IDOR matrix on /api/v1", () => {
   let ctx: TestContext;
 
   beforeAll(async () => {
+    setMailSender({ async send() {} });
     ctx = await startTestContext("p0_3");
   });
 
@@ -25,51 +27,48 @@ describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix"
     ]);
   });
 
-  it("rejects all unauthenticated write endpoints with 401", async () => {
-    const fakeId = "650000000000000000000001";
+  it("rejects all unauthenticated /api/v1 write endpoints with 401", async () => {
     const checks: Array<[string, string, unknown?]> = [
-      ["PUT", `/updateProfile/${fakeId}`, { email: "x@example.com" }],
-      ["DELETE", `/deleteProfile/${fakeId}`],
-      ["POST", "/repo/create", { name: "unauth-repo" }],
-      ["PUT", `/repo/update/${fakeId}`, { description: "hacked" }],
-      ["PATCH", `/repo/toggle/${fakeId}`],
-      ["DELETE", `/repo/delete/${fakeId}`],
-      ["POST", "/issue/create", { repoId: fakeId, title: "unauth" }],
-      ["PUT", `/issue/update/${fakeId}`, { title: "hacked" }],
-      ["DELETE", `/issue/delete/${fakeId}`],
+      ["PATCH", "/api/v1/me", { bio: "hacked" }],
+      ["POST", "/api/v1/repos", { name: "unauth-repo" }],
+      ["PATCH", "/api/v1/repos/alice/repo", { description: "hacked" }],
+      ["DELETE", "/api/v1/repos/alice/repo"],
+      ["POST", "/api/v1/repos/alice/repo/issues", { title: "unauth" }],
+      ["PATCH", "/api/v1/repos/alice/repo/issues/1", { title: "hacked" }],
+      ["DELETE", "/api/v1/repos/alice/repo/issues/1"],
     ];
 
-    for (const [method, path, body] of checks) {
-      const res = await ctx.request(method, path, { body });
-      assert.equal(res.status, 401, `Expected 401 for ${method} ${path}`);
+    for (const [method, reqPath, body] of checks) {
+      const res = await ctx.request(method, reqPath, { body });
+      assert.equal(res.status, 401, `Expected 401 for ${method} ${reqPath}`);
     }
   });
 
-  it("rejects alg:none forged JWTs on write endpoints", async () => {
+  it("rejects alg:none forged JWTs on /api/v1 write endpoints", async () => {
     const header = Buffer.from(
       JSON.stringify({ alg: "none", typ: "JWT" })
     ).toString("base64url");
     const payload = Buffer.from(
-      JSON.stringify({ id: "650000000000000000000001" })
+      JSON.stringify({ sub: "650000000000000000000001" })
     ).toString("base64url");
     const forged = `${header}.${payload}.`;
 
-    const res = await ctx.request("POST", "/repo/create", {
+    const res = await ctx.request("POST", "/api/v1/repos", {
       token: forged,
       body: { name: "forged-repo" },
     });
     assert.equal(res.status, 401);
   });
 
-  it("derives owner from token on POST /repo/create and blocks IDOR across users", async () => {
-    const alice = await ctx.request("POST", "/signup", {
+  it("derives owner from token and blocks cross-user IDOR on /api/v1 repos and issues", async () => {
+    const alice = await ctx.request("POST", "/api/v1/auth/register", {
       body: {
         username: "alice",
         email: "alice@example.com",
         password: "AlicePassword123!",
       },
     });
-    const bob = await ctx.request("POST", "/signup", {
+    const bob = await ctx.request("POST", "/api/v1/auth/register", {
       body: {
         username: "bob",
         email: "bob@example.com",
@@ -77,63 +76,57 @@ describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix"
       },
     });
 
-    const { userId: aliceId, token: aliceToken } = alice.body as {
-      userId: string;
-      token: string;
-    };
-    const { userId: bobId, token: bobToken } = bob.body as {
-      userId: string;
-      token: string;
+    await User.updateMany({}, { $set: { emailVerified: true } });
+
+    const { accessToken: aliceToken } = alice.body as { accessToken: string };
+    const { user: bobUser, accessToken: bobToken } = bob.body as {
+      user: { id: string };
+      accessToken: string;
     };
 
-    const bobRepoRes = await ctx.request("POST", "/repo/create", {
+    const bobRepoRes = await ctx.request("POST", "/api/v1/repos", {
       token: bobToken,
-      body: { owner: aliceId, name: "bob-spoof-attempt", visibility: true },
+      body: { name: "bob-owned", visibility: "public" },
     });
     assert.equal(bobRepoRes.status, 201);
     const bobRepoDoc = await Repository.findById(
-      (bobRepoRes.body as { repositoryID: string }).repositoryID
+      (bobRepoRes.body as { repository: { id: string } }).repository.id
     );
-    assert.equal(String(bobRepoDoc.owner), String(bobId));
+    assert.equal(String(bobRepoDoc?.owner), String(bobUser.id));
 
-    const alicePubRes = await ctx.request("POST", "/repo/create", {
-      token: aliceToken,
-      body: { name: "alice-pub", visibility: true },
-    });
-    const alicePrivRes = await ctx.request("POST", "/repo/create", {
-      token: aliceToken,
-      body: { name: "alice-priv", visibility: false },
-    });
-    const alicePubId = (alicePubRes.body as { repositoryID: string }).repositoryID;
-    const alicePrivId = (alicePrivRes.body as { repositoryID: string }).repositoryID;
+    assert.equal(
+      (
+        await ctx.request("POST", "/api/v1/repos", {
+          token: aliceToken,
+          body: { name: "alice-pub", visibility: "public" },
+        })
+      ).status,
+      201
+    );
+    assert.equal(
+      (
+        await ctx.request("POST", "/api/v1/repos", {
+          token: aliceToken,
+          body: { name: "alice-priv", visibility: "private" },
+        })
+      ).status,
+      201
+    );
 
-    const aliceIssueRes = await ctx.request("POST", "/issue/create", {
-      token: aliceToken,
-      body: { repoId: alicePubId, title: "Alice issue", description: "Details" },
-    });
+    const aliceIssueRes = await ctx.request(
+      "POST",
+      "/api/v1/repos/alice/alice-pub/issues",
+      {
+        token: aliceToken,
+        body: { title: "Alice issue", body: "Details" },
+      }
+    );
     assert.equal(aliceIssueRes.status, 201);
-    const aliceIssueId = (aliceIssueRes.body as { _id: string })._id;
+    const aliceIssueId = (aliceIssueRes.body as { issue: { id: string } }).issue.id;
 
     assert.equal(
       (
-        await ctx.request("PUT", `/updateProfile/${aliceId}`, {
-          token: bobToken,
-          body: { email: "pwned@example.com" },
-        })
-      ).status,
-      403
-    );
-    assert.equal(
-      (
-        await ctx.request("DELETE", `/deleteProfile/${aliceId}`, {
-          token: bobToken,
-        })
-      ).status,
-      403
-    );
-    assert.equal(
-      (
-        await ctx.request("PUT", `/repo/update/${alicePubId}`, {
+        await ctx.request("PATCH", "/api/v1/repos/alice/alice-pub", {
           token: bobToken,
           body: { description: "pwned" },
         })
@@ -142,15 +135,7 @@ describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix"
     );
     assert.equal(
       (
-        await ctx.request("PATCH", `/repo/toggle/${alicePubId}`, {
-          token: bobToken,
-        })
-      ).status,
-      403
-    );
-    assert.equal(
-      (
-        await ctx.request("DELETE", `/repo/delete/${alicePubId}`, {
+        await ctx.request("DELETE", "/api/v1/repos/alice/alice-pub", {
           token: bobToken,
         })
       ).status,
@@ -159,7 +144,7 @@ describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix"
 
     assert.equal(
       (
-        await ctx.request("PUT", `/repo/update/${alicePrivId}`, {
+        await ctx.request("PATCH", "/api/v1/repos/alice/alice-priv", {
           token: bobToken,
           body: { description: "pwned" },
         })
@@ -168,9 +153,9 @@ describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix"
     );
     assert.equal(
       (
-        await ctx.request("POST", "/issue/create", {
+        await ctx.request("POST", "/api/v1/repos/alice/alice-priv/issues", {
           token: bobToken,
-          body: { repoId: alicePrivId, title: "Probe private repo" },
+          body: { title: "Probe private repo" },
         })
       ).status,
       404
@@ -178,7 +163,7 @@ describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix"
 
     assert.equal(
       (
-        await ctx.request("PUT", `/issue/update/${aliceIssueId}`, {
+        await ctx.request("PATCH", "/api/v1/repos/alice/alice-pub/issues/1", {
           token: bobToken,
           body: { title: "pwned" },
         })
@@ -187,7 +172,7 @@ describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix"
     );
     assert.equal(
       (
-        await ctx.request("DELETE", `/issue/delete/${aliceIssueId}`, {
+        await ctx.request("DELETE", "/api/v1/repos/alice/alice-pub/issues/1", {
           token: bobToken,
         })
       ).status,
@@ -195,37 +180,41 @@ describe("Phase 0.3: write auth guard, token-derived ownership, and IDOR matrix"
     );
 
     const updateIssue = await ctx.request(
-      "PUT",
-      `/issue/update/${aliceIssueId}`,
-      { token: aliceToken, body: { status: "closed" } }
+      "PATCH",
+      "/api/v1/repos/alice/alice-pub/issues/1",
+      { token: aliceToken, body: { state: "closed" } }
     );
     assert.equal(updateIssue.status, 200);
     assert.equal(
-      (updateIssue.body as { issue: { status: string } }).issue.status,
+      (updateIssue.body as { issue: { state: string } }).issue.state,
       "closed"
     );
 
     const delIssue = await ctx.request(
       "DELETE",
-      `/issue/delete/${aliceIssueId}`,
+      "/api/v1/repos/alice/alice-pub/issues/1",
       { token: aliceToken }
     );
     assert.equal(delIssue.status, 200);
     assert.equal(await Issue.findById(aliceIssueId), null);
 
-    const toggleRepo = await ctx.request("PATCH", `/repo/toggle/${alicePubId}`, {
-      token: aliceToken,
-    });
+    const toggleRepo = await ctx.request(
+      "PATCH",
+      "/api/v1/repos/alice/alice-pub",
+      { token: aliceToken, body: { visibility: "private" } }
+    );
     assert.equal(toggleRepo.status, 200);
     assert.equal(
-      (toggleRepo.body as { repository: { visibility: boolean } }).repository
+      (toggleRepo.body as { repository: { visibility: string } }).repository
         .visibility,
-      false
+      "private"
     );
 
-    const delRepo = await ctx.request("DELETE", `/repo/delete/${alicePubId}`, {
-      token: aliceToken,
-    });
+    const delRepo = await ctx.request(
+      "DELETE",
+      "/api/v1/repos/alice/alice-pub",
+      { token: aliceToken }
+    );
     assert.equal(delRepo.status, 200);
   });
 });

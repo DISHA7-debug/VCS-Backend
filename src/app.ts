@@ -12,7 +12,6 @@ import { createAuthRouter } from "./modules/auth/auth.routes";
 import { createReposRouter } from "./modules/repos/repos.routes";
 import { createMeRouter } from "./modules/users/me.routes";
 import { createUsersRouter } from "./modules/users/users.routes";
-import mainRouter from "../routes/main.router";
 
 export interface CreateAppOptions {
   corsOrigins?: string;
@@ -58,7 +57,6 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use("/api/v1/me", createMeRouter());
   app.use("/api/v1/users", createUsersRouter());
   app.use("/api/v1/repos", createReposRouter(limiters));
-  app.use("/", mainRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

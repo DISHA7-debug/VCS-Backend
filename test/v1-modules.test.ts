@@ -254,10 +254,22 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
     expect(serialized).not.toContain("@example.com");
   });
 
-  it("marks legacy routes as Deprecation: true with successor link header", async () => {
-    const res = await request(app).get("/repo/all");
-    expect(res.status).toBe(200);
-    expect(res.headers.deprecation).toBe("true");
-    expect(res.headers.link).toContain("/api/v1/repos");
+  it("returns 404 for removed legacy pre-v1 routes", async () => {
+    const legacyChecks: Array<[string, string]> = [
+      ["POST", "/signup"],
+      ["POST", "/login"],
+      ["GET", "/allUsers"],
+      ["GET", "/userProfile/650000000000000000000001"],
+      ["POST", "/repo/create"],
+      ["GET", "/repo/all"],
+      ["GET", "/repo/650000000000000000000001"],
+      ["POST", "/issue/create"],
+      ["GET", "/issue/all"],
+    ];
+
+    for (const [method, reqPath] of legacyChecks) {
+      const res = await request(app)[method.toLowerCase() as "get" | "post"](reqPath);
+      expect(res.status, `${method} ${reqPath}`).toBe(404);
+    }
   });
 });

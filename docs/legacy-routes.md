@@ -1,10 +1,10 @@
-# Legacy Routes Inventory & Removal Plan
+# Legacy Routes Inventory & Removal History
 
-> **WARNING — DO NOT DEPLOY PUBLICLY WHILE THESE ROUTES EXIST.**
+> **STATUS: REMOVED (returns `404 NOT_FOUND`).**
 >
-> These Phase 0 compatibility routes are kept temporarily so the un-migrated `VCS-Frontend` remains runnable locally during Phase 1. They emit `Deprecation: true` and `Link: </api/v1>; rel="successor-version"` response headers and return bearer tokens in JSON bodies (for the temporary `localStorage` client prior to Phase 5). Remove all routes below when `VCS-Frontend` completes **Task 5.1 / 5.2** (cookie refresh + in-memory token client).
+> All temporary Phase 0 compatibility routes listed below were removed once `VCS-Frontend` completed its full migration to `/api/v1` and cookie/in-memory auth (merged in `VCS-Frontend` PRs `#4`, `#5`, and `#6`) and end-to-end network logs confirmed zero legacy requests.
 
-Every legacy handler below is a **thin wrapper** over `/api/v1` services, Zod validation, `authenticate` / `authorize`, and the central `can()` policy — with zero duplicated business or authorization logic.
+All active endpoints live exclusively under `/api/v1`.
 
 ## Auth & Users (`routes/user.router.ts` -> `controllers/userController.ts`)
 
