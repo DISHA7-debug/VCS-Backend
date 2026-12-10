@@ -2,6 +2,7 @@ import express, { type Express } from "express";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import { LIMITS } from "./config/constants";
+import { getTrustProxySetting, type TrustProxySetting } from "./config/env";
 import { logger } from "./config/logger";
 import { requestIdMiddleware } from "./middleware/requestId";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
@@ -17,6 +18,7 @@ export interface CreateAppOptions {
   corsOrigins?: string;
   rateLimitEnabled?: boolean;
   nodeEnv?: string;
+  trustProxy?: TrustProxySetting;
   registerTestRoutes?: (app: Express) => void;
 }
 
@@ -24,7 +26,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const app = express();
   const limiters = createRateLimiters(options.rateLimitEnabled);
 
-  app.set("trust proxy", 1);
+  app.set("trust proxy", options.trustProxy ?? getTrustProxySetting());
   app.use(requestIdMiddleware);
   app.use(createHelmetMiddleware(options.nodeEnv));
   app.use(

@@ -106,15 +106,17 @@ export function setRefreshCookie(
   const maxAge = ttlDays * 24 * 60 * 60 * 1000;
   const secure = shouldUseSecureCookie();
 
+  // Keep the HttpOnly refresh token host-only to the API domain (e.g. api.<domain>).
   res.cookie(REFRESH_COOKIE_NAME, rawToken, {
     httpOnly: true,
     secure,
     sameSite: "lax",
     path: REFRESH_COOKIE_PATH,
     maxAge,
-    ...(domain ? { domain } : {}),
   });
 
+  // Scope only the non-secret session-hint cookie to COOKIE_DOMAIN (e.g. .<domain>)
+  // so app.<domain> can detect active sessions before attempting startup refresh.
   res.cookie(SESSION_HINT_COOKIE_NAME, "1", {
     httpOnly: false,
     secure,
@@ -134,7 +136,6 @@ export function clearRefreshCookie(res: Response): void {
     secure,
     sameSite: "lax",
     path: REFRESH_COOKIE_PATH,
-    ...(domain ? { domain } : {}),
   });
 
   res.clearCookie(SESSION_HINT_COOKIE_NAME, {
