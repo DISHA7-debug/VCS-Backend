@@ -39,7 +39,8 @@ Security is treated as a feature with tests, not a checklist at the end. This do
 
 ### 5.1 Transport and headers
 - HTTPS everywhere; HSTS in production.
-- `helmet` defaults plus a strict `Content-Security-Policy` for the SPA (no inline scripts, `frame-ancestors 'none'`, `object-src 'none'`, `connect-src` limited to API and WebSocket origins).
+- `helmet` defaults plus a strict `Content-Security-Policy` for the SPA (no inline scripts, `frame-ancestors 'none'`, `object-src 'none'`, `connect-src` limited to API and WebSocket origins, and deliberate `img-src 'self' data: https:` for user-supplied HTTPS avatars).
+- **External avatar privacy & scheme control:** `avatarUrl` is strictly validated as `https://` on both the API (`PATCH /api/v1/me`) and UI, blocking `http://`, `javascript:`, and `data:` payloads and preventing mixed-content downgrades. Allowing arbitrary `https:` image origins still trades off a deliberate privacy consideration: loading a third-party avatar leaks the viewer's IP address, `User-Agent`, and viewing time to that remote host (mitigated partially with `Referrer-Policy: no-referrer` / `strict-origin-when-cross-origin` and initials fallback when unavailable, with an image proxy or S3-hosted uploads deferred until avatar uploads are built).
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.
 - `Cache-Control: no-store` on auth responses.
 

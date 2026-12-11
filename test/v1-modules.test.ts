@@ -71,6 +71,28 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
     expect(patchMe.status).toBe(200);
     expect(patchMe.body.user.bio).toBe("Systems student");
 
+    // Reject non-https avatarUrl schemes and malformed URLs
+    for (const invalidAvatar of [
+      "http://example.com/a.png",
+      "javascript:alert(1)",
+      "data:image/png;base64,iVBORw0KGgo=",
+      "https://",
+    ]) {
+      const rejectedAvatar = await request(app)
+        .patch("/api/v1/me")
+        .set("Authorization", `Bearer ${aliceToken}`)
+        .send({ avatarUrl: invalidAvatar });
+      expect(rejectedAvatar.status).toBe(400);
+    }
+
+    // Allow clearing avatarUrl with an empty string
+    const clearedAvatar = await request(app)
+      .patch("/api/v1/me")
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({ avatarUrl: "" });
+    expect(clearedAvatar.status).toBe(200);
+    expect(clearedAvatar.body.user.avatarUrl).toBeUndefined();
+
     // Reject mass-assignment attempts
     const badPatch = await request(app)
       .patch("/api/v1/me")
