@@ -1,4 +1,3 @@
-import { CreateBucketCommand, HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import mongoose from "mongoose";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -17,13 +16,24 @@ import {
   assertSeedAllowed,
   runSeedDemo,
 } from "../src/jobs/seedDemo";
+import {
+  buildIsolatedBucketName,
+  destroyTestBucket,
+  ensureTestBucket,
+} from "./helpers/minioBucket";
 
 const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
 const MINIO_REGION = process.env.S3_REGION || "us-east-1";
-const MINIO_BUCKET = process.env.S3_BUCKET || "reposphere-local";
+const MINIO_BUCKET = buildIsolatedBucketName("seed-demo");
 const MINIO_ACCESS_KEY = process.env.AWS_ACCESS_KEY_ID || "minioadmin";
 const MINIO_SECRET_KEY = process.env.AWS_SECRET_ACCESS_KEY || "minioadmin";
+const MINIO_CONFIG = {
+  endpoint: MINIO_ENDPOINT,
+  region: MINIO_REGION,
+  accessKeyId: MINIO_ACCESS_KEY,
+  secretAccessKey: MINIO_SECRET_KEY,
+};
 
 describe("npm run seed:demo job", () => {
   beforeAll(async () => {
@@ -37,20 +47,7 @@ describe("npm run seed:demo job", () => {
     process.env.AWS_ACCESS_KEY_ID = MINIO_ACCESS_KEY;
     process.env.AWS_SECRET_ACCESS_KEY = MINIO_SECRET_KEY;
 
-    const s3 = new S3Client({
-      region: MINIO_REGION,
-      endpoint: MINIO_ENDPOINT,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: MINIO_ACCESS_KEY,
-        secretAccessKey: MINIO_SECRET_KEY,
-      },
-    });
-    try {
-      await s3.send(new HeadBucketCommand({ Bucket: MINIO_BUCKET }));
-    } catch {
-      await s3.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
-    }
+    await ensureTestBucket(MINIO_BUCKET, MINIO_CONFIG);
 
     await mongoose.connect(`${TEST_MONGO_URI}_seed_demo`);
     await Promise.all([
@@ -66,6 +63,7 @@ describe("npm run seed:demo job", () => {
   });
 
   afterAll(async () => {
+    await destroyTestBucket(MINIO_BUCKET, MINIO_CONFIG);
     await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
   });

@@ -1,8 +1,3 @@
-import {
-  CreateBucketCommand,
-  HeadBucketCommand,
-  S3Client,
-} from "@aws-sdk/client-s3";
 import { hashBlob, hashCommit, hashTree, type TreeEntry } from "@reposphere/core";
 import mongoose from "mongoose";
 import request from "supertest";
@@ -20,15 +15,26 @@ import {
   S3StorageProvider,
   buildBlobObjectKey,
 } from "../src/services/storage";
+import {
+  buildIsolatedBucketName,
+  destroyTestBucket,
+  ensureTestBucket,
+} from "./helpers/minioBucket";
 
 const TEST_MONGO_URI =
   process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
 const MINIO_REGION = process.env.S3_REGION || "us-east-1";
-const MINIO_BUCKET = process.env.S3_BUCKET || "reposphere-local";
+const MINIO_BUCKET = buildIsolatedBucketName("pushpull");
 const MINIO_ACCESS_KEY = process.env.AWS_ACCESS_KEY_ID || "minioadmin";
 const MINIO_SECRET_KEY = process.env.AWS_SECRET_ACCESS_KEY || "minioadmin";
+const MINIO_CONFIG = {
+  endpoint: MINIO_ENDPOINT,
+  region: MINIO_REGION,
+  accessKeyId: MINIO_ACCESS_KEY,
+  secretAccessKey: MINIO_SECRET_KEY,
+};
 
 function makeCommit(params: {
   files: Array<{ path: string; content: string; mode?: "100644" | "100755" }>;
@@ -126,6 +132,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
   let ownerToken = "";
   let ownerId = "";
   let outsiderToken = "";
+  let outsiderId = "";
   let repoId = "";
   let readPat = "";
   let writePat = "";
@@ -140,35 +147,13 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
     process.env.AWS_ACCESS_KEY_ID = MINIO_ACCESS_KEY;
     process.env.AWS_SECRET_ACCESS_KEY = MINIO_SECRET_KEY;
 
-    const adminClient = new S3Client({
-      region: MINIO_REGION,
-      endpoint: MINIO_ENDPOINT,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: MINIO_ACCESS_KEY,
-        secretAccessKey: MINIO_SECRET_KEY,
-      },
-    });
-    try {
-      await adminClient.send(new HeadBucketCommand({ Bucket: MINIO_BUCKET }));
-    } catch {
-      try {
-        await adminClient.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
-      } catch (err: unknown) {
-        const code = (err as { Code?: string; name?: string })?.Code ?? (err as { name?: string })?.name;
-        if (code !== "BucketAlreadyOwnedByYou" && code !== "BucketAlreadyExists") {
-          throw err;
-        }
-      }
-    }
+    await ensureTestBucket(MINIO_BUCKET, MINIO_CONFIG);
 
     await mongoose.connect(`${TEST_MONGO_URI}_pushpull`);
   });
 
   afterAll(async () => {
-    for (const key of uploadedKeys) {
-      await storage.delete(key).catch(() => undefined);
-    }
+    await destroyTestBucket(MINIO_BUCKET, MINIO_CONFIG);
 
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k];
@@ -213,6 +198,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
       password: "Strong!Password2026",
     });
     outsiderToken = regOutsider.body.accessToken;
+    outsiderId = regOutsider.body.user.id;
 
     const repoRes = await request(app)
       .post("/api/v1/repos")
@@ -420,6 +406,13 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
       uploadedKeys.push(buildBlobObjectKey(repoId, h));
     }
 
+    // Grant bob write collaborator access so two distinct actors race on the same branch
+    // without triggering same-actor pending-session superseding on push/init.
+    await RepositoryModel.updateOne(
+      { _id: repoId },
+      { $set: { collaborators: [{ user: outsiderId, role: "write" }] } }
+    );
+
     const [initA, initB] = await Promise.all([
       request(app)
         .post("/api/v1/repos/alice/demo-repo/push/init")
@@ -427,7 +420,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
         .send({ branch: "main", expectedOldHead: c1.payload.hash, commits: [c2a.payload] }),
       request(app)
         .post("/api/v1/repos/alice/demo-repo/push/init")
-        .set("Authorization", `Bearer ${ownerToken}`)
+        .set("Authorization", `Bearer ${outsiderToken}`)
         .send({ branch: "main", expectedOldHead: c1.payload.hash, commits: [c2b.payload] }),
     ]);
     expect(initA.status).toBe(200);
@@ -451,7 +444,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
         }),
       request(app)
         .post("/api/v1/repos/alice/demo-repo/push/finalize")
-        .set("Authorization", `Bearer ${ownerToken}`)
+        .set("Authorization", `Bearer ${outsiderToken}`)
         .send({
           pushId: initB.body.pushId,
           branch: "main",

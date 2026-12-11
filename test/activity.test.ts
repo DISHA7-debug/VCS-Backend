@@ -1,8 +1,3 @@
-import {
-  CreateBucketCommand,
-  HeadBucketCommand,
-  S3Client,
-} from "@aws-sdk/client-s3";
 import { hashBlob, hashCommit, hashTree, type TreeEntry } from "@reposphere/core";
 import mongoose from "mongoose";
 import request from "supertest";
@@ -22,15 +17,26 @@ import {
   S3StorageProvider,
   buildRepoObjectsPrefix,
 } from "../src/services/storage";
+import {
+  buildIsolatedBucketName,
+  destroyTestBucket,
+  ensureTestBucket,
+} from "./helpers/minioBucket";
 
 const TEST_MONGO_URI =
   process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
 const MINIO_REGION = process.env.S3_REGION || "us-east-1";
-const MINIO_BUCKET = process.env.S3_BUCKET || "reposphere-local";
+const MINIO_BUCKET = buildIsolatedBucketName("activity");
 const MINIO_ACCESS_KEY = process.env.AWS_ACCESS_KEY_ID || "minioadmin";
 const MINIO_SECRET_KEY = process.env.AWS_SECRET_ACCESS_KEY || "minioadmin";
+const MINIO_CONFIG = {
+  endpoint: MINIO_ENDPOINT,
+  region: MINIO_REGION,
+  accessKeyId: MINIO_ACCESS_KEY,
+  secretAccessKey: MINIO_SECRET_KEY,
+};
 
 function makeCommit(params: {
   content: string;
@@ -152,37 +158,13 @@ describe("Phase 2D (b): ActivityDaily tracking and privacy-aware activity heatma
     process.env.AWS_ACCESS_KEY_ID = MINIO_ACCESS_KEY;
     process.env.AWS_SECRET_ACCESS_KEY = MINIO_SECRET_KEY;
 
-    const adminClient = new S3Client({
-      region: MINIO_REGION,
-      endpoint: MINIO_ENDPOINT,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: MINIO_ACCESS_KEY,
-        secretAccessKey: MINIO_SECRET_KEY,
-      },
-    });
-    try {
-      await adminClient.send(new HeadBucketCommand({ Bucket: MINIO_BUCKET }));
-    } catch {
-      try {
-        await adminClient.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
-      } catch (err: unknown) {
-        const code =
-          (err as { Code?: string; name?: string })?.Code ??
-          (err as { name?: string })?.name;
-        if (code !== "BucketAlreadyOwnedByYou" && code !== "BucketAlreadyExists") {
-          throw err;
-        }
-      }
-    }
+    await ensureTestBucket(MINIO_BUCKET, MINIO_CONFIG);
 
     await mongoose.connect(`${TEST_MONGO_URI}_p2d_activity`);
   });
 
   afterAll(async () => {
-    for (const id of repoIds) {
-      await storage.deletePrefix(buildRepoObjectsPrefix(id)).catch(() => undefined);
-    }
+    await destroyTestBucket(MINIO_BUCKET, MINIO_CONFIG);
     await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
   });
