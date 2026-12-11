@@ -127,6 +127,12 @@ Add real-time repository updates
 
 ---
 
+## 📄 License
+
+Licensed under the [MIT License](./LICENSE).
+
+---
+
 👤 Author
 
 Disha Chopra
