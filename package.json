@@ -14,6 +14,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "node dist/src/server.js",
     "lint": "eslint .",
+    "format": "prettier --write \"**/*.{js,ts,mjs,json,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{js,ts,mjs,json,yml,yaml}\"",
     "typecheck": "npm -w @reposphere/core run build && tsc --noEmit && npm -w @reposphere/core run typecheck && npm -w @disha7-debug/reposphere run typecheck",
     "build": "npm -w @reposphere/core run build && npm -w @disha7-debug/reposphere run build && rm -rf dist && tsc",

@@ -4,11 +4,7 @@ import { validate } from "../../middleware/validate";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { emptyAuthSchema } from "../auth/auth.schemas";
 import { createPatSchema, patIdParamsSchema } from "./tokens.schemas";
-import {
-  createPatController,
-  listPatsController,
-  revokePatController,
-} from "./tokens.controller";
+import { createPatController, listPatsController, revokePatController } from "./tokens.controller";
 
 export function createPatRouter(): Router {
   const router = Router();

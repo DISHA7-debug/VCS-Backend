@@ -25,9 +25,10 @@ export function encodeCursor(createdAt: Date, id: string): string {
 export function decodeCursor(rawCursor?: string): CursorPayload | null {
   if (!rawCursor) return null;
   try {
-    const decoded = JSON.parse(
-      Buffer.from(rawCursor, "base64url").toString("utf8")
-    ) as { c?: unknown; i?: unknown };
+    const decoded = JSON.parse(Buffer.from(rawCursor, "base64url").toString("utf8")) as {
+      c?: unknown;
+      i?: unknown;
+    };
 
     if (typeof decoded.c !== "string" || typeof decoded.i !== "string") {
       throw new Error("Invalid cursor structure");
@@ -47,9 +48,7 @@ export function decodeCursor(rawCursor?: string): CursorPayload | null {
   }
 }
 
-export function buildCursorFilter(
-  cursor: CursorPayload | null
-): Record<string, unknown> | null {
+export function buildCursorFilter(cursor: CursorPayload | null): Record<string, unknown> | null {
   if (!cursor) return null;
   return {
     $or: [

@@ -34,11 +34,7 @@ export interface StorageObjectSummary {
 }
 
 export interface StorageProvider {
-  put(
-    key: string,
-    body: Buffer | Uint8Array | string,
-    contentType?: string
-  ): Promise<void>;
+  put(key: string, body: Buffer | Uint8Array | string, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
   head(key: string): Promise<StorageObjectHead | null>;
   delete(key: string): Promise<void>;

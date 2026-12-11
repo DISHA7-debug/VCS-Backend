@@ -70,9 +70,7 @@ function isNotFoundS3Error(err: unknown): boolean {
 
 export function buildS3ClientConfig(config: S3StorageConfig): S3ClientConfig {
   const endpoint = config.endpoint?.trim();
-  const hasExplicitCreds = Boolean(
-    config.accessKeyId?.trim() && config.secretAccessKey?.trim()
-  );
+  const hasExplicitCreds = Boolean(config.accessKeyId?.trim() && config.secretAccessKey?.trim());
 
   return {
     region: config.region,
@@ -166,9 +164,7 @@ export class S3StorageProvider implements StorageProvider {
         sizeBytes: response.ContentLength ?? 0,
         ...(response.ContentType ? { contentType: response.ContentType } : {}),
         ...(response.ETag ? { etag: response.ETag } : {}),
-        ...(response.ChecksumSHA256
-          ? { checksumSha256: response.ChecksumSHA256 }
-          : {}),
+        ...(response.ChecksumSHA256 ? { checksumSha256: response.ChecksumSHA256 } : {}),
       };
     } catch (err) {
       if (isNotFoundS3Error(err)) {
@@ -257,10 +253,7 @@ export class S3StorageProvider implements StorageProvider {
     return deletedCount;
   }
 
-  async getPresignedPutUrl(
-    key: string,
-    options: PresignedPutOptions = {}
-  ): Promise<string> {
+  async getPresignedPutUrl(key: string, options: PresignedPutOptions = {}): Promise<string> {
     const validKey = assertValidBlobKey(key);
     const expiresIn = resolvePresignedExpiry(options.expiresInSeconds);
 
@@ -277,21 +270,14 @@ export class S3StorageProvider implements StorageProvider {
         Bucket: this.bucket,
         Key: validKey,
         ...(options.contentType ? { ContentType: options.contentType } : {}),
-        ...(options.contentLength !== undefined
-          ? { ContentLength: options.contentLength }
-          : {}),
-        ...(options.checksumSha256Base64
-          ? { ChecksumSHA256: options.checksumSha256Base64 }
-          : {}),
+        ...(options.contentLength !== undefined ? { ContentLength: options.contentLength } : {}),
+        ...(options.checksumSha256Base64 ? { ChecksumSHA256: options.checksumSha256Base64 } : {}),
       }),
       { expiresIn }
     );
   }
 
-  async getPresignedGetUrl(
-    key: string,
-    options: PresignedGetOptions = {}
-  ): Promise<string> {
+  async getPresignedGetUrl(key: string, options: PresignedGetOptions = {}): Promise<string> {
     const validKey = assertValidBlobKey(key);
     const expiresIn = resolvePresignedExpiry(options.expiresInSeconds);
 

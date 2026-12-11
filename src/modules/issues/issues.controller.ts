@@ -33,10 +33,7 @@ export async function loadIssueByNumber(
   next();
 }
 
-export async function listIssuesController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function listIssuesController(req: Request, res: Response): Promise<void> {
   const query = (res.locals.validated?.query ?? {}) as {
     state?: "open" | "closed";
     cursor?: string;
@@ -49,10 +46,7 @@ export async function listIssuesController(
   res.status(200).json(result);
 }
 
-export async function createIssueController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function createIssueController(req: Request, res: Response): Promise<void> {
   const issue = await createIssueForRepo({
     repoId: String(req.repoDoc!._id),
     authorId: req.user!.id,
@@ -64,17 +58,11 @@ export async function createIssueController(
   res.status(201).json({ issue });
 }
 
-export async function getIssueController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function getIssueController(req: Request, res: Response): Promise<void> {
   res.status(200).json({ issue: toSafeIssueDto(req.issueDoc! as never) });
 }
 
-export async function updateIssueController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function updateIssueController(req: Request, res: Response): Promise<void> {
   const updated = await updateIssueByDoc(req.issueDoc!, {
     title: req.body.title,
     body: req.body.body,
@@ -85,10 +73,7 @@ export async function updateIssueController(
   res.status(200).json({ issue: updated });
 }
 
-export async function deleteIssueController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function deleteIssueController(req: Request, res: Response): Promise<void> {
   await deleteIssueByDoc(req.issueDoc!);
   res.status(200).json({ ok: true });
 }

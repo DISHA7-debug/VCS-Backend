@@ -16,17 +16,11 @@ import { PushSessionModel } from "../../src/db/models/PushSession";
 import { RepoBlobModel } from "../../src/db/models/RepoBlob";
 import { RepositoryModel } from "../../src/db/models/Repository";
 import { UserModel } from "../../src/db/models/User";
-import {
-  S3StorageProvider,
-  buildRepoObjectsPrefix,
-} from "../../src/services/storage";
+import { S3StorageProvider, buildRepoObjectsPrefix } from "../../src/services/storage";
 import { hashBlob } from "@reposphere/core";
 import { performCheckout } from "../src/checkout";
 import { validateApiUrl } from "../src/config-store";
-import {
-  downloadAndVerifyBlobsInParallel,
-  uploadBlobsInParallel,
-} from "../src/api-client";
+import { downloadAndVerifyBlobsInParallel, uploadBlobsInParallel } from "../src/api-client";
 import { storeBlobBufferVerified } from "../src/repo-store";
 import {
   buildIsolatedBucketName,
@@ -34,8 +28,7 @@ import {
   ensureTestBucket,
 } from "../../test/helpers/minioBucket";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
 const MINIO_REGION = process.env.S3_REGION || "us-east-1";
@@ -157,8 +150,7 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
   beforeAll(async () => {
     expect(fs.existsSync(CLI_BIN)).toBe(true);
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     process.env.S3_ENDPOINT = MINIO_ENDPOINT;
     process.env.S3_BUCKET = MINIO_BUCKET;
     process.env.S3_REGION = MINIO_REGION;
@@ -229,9 +221,7 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
     });
     expect(badUrlRes.status).not.toBe(0);
     expect(badUrlRes.stderr).toContain("INSECURE_API_URL");
-    expect(validateApiUrl("https://api.reposphere.dev/")).toBe(
-      "https://api.reposphere.dev"
-    );
+    expect(validateApiUrl("https://api.reposphere.dev/")).toBe("https://api.reposphere.dev");
     expect(validateApiUrl("http://localhost:3002")).toBe("http://localhost:3002");
 
     // 3. Login via stdin stores mode 0600 credentials outside repo and never prints the token
@@ -269,10 +259,7 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
     fs.writeFileSync(path.join(repoDir, "node_modules/pkg/index.js"), "ignored\n");
     fs.writeFileSync(path.join(repoDir, ".reposphereignore"), "*.log\n");
     fs.writeFileSync(path.join(repoDir, "debug.log"), "noise\n");
-    fs.symlinkSync(
-      path.join(repoDir, "README.md"),
-      path.join(repoDir, "link-to-readme")
-    );
+    fs.symlinkSync(path.join(repoDir, "README.md"), path.join(repoDir, "link-to-readme"));
 
     const addRes = await execCli({
       args: ["add", "."],
@@ -295,7 +282,15 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
 
     // Commit clears .reposphere/index.json and status reports clean
     const commit1 = await execCli({
-      args: ["commit", "-m", "First local commit", "--author-name", "Dev", "--author-email", "dev@example.com"],
+      args: [
+        "commit",
+        "-m",
+        "First local commit",
+        "--author-name",
+        "Dev",
+        "--author-email",
+        "dev@example.com",
+      ],
       cwd: repoDir,
       configDir,
     });
@@ -328,9 +323,9 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
     fs.unlinkSync(hugePath);
 
     // Branch + dirty checkout protection
-    expect(
-      (await execCli({ args: ["branch", "feature"], cwd: repoDir, configDir })).status
-    ).toBe(0);
+    expect((await execCli({ args: ["branch", "feature"], cwd: repoDir, configDir })).status).toBe(
+      0
+    );
 
     // Modify README without committing -> checkout to feature MUST refuse
     fs.writeFileSync(path.join(repoDir, "README.md"), "# Modified locally\n");
@@ -360,9 +355,7 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
       configDir,
     });
     expect(cleanCheckout.status).toBe(0);
-    expect(fs.readFileSync(path.join(repoDir, "README.md"), "utf8")).toBe(
-      "# Local Test\n"
-    );
+    expect(fs.readFileSync(path.join(repoDir, "README.md"), "utf8")).toBe("# Local Test\n");
 
     // Path traversal guard on checkout helper
     await expect(
@@ -395,9 +388,9 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
     expect(colCheckout.warnings.some((w) => w.includes("collision"))).toBe(true);
 
     // Download hash verification rejects corrupted blob bytes cleanly
-    expect(() =>
-      storeBlobBufferVerified(repoDir, "a".repeat(64), Buffer.from("tampered"))
-    ).toThrow(/Integrity failure/);
+    expect(() => storeBlobBufferVerified(repoDir, "a".repeat(64), Buffer.from("tampered"))).toThrow(
+      /Integrity failure/
+    );
 
     // Parallel upload retries transient 503 then succeeds; tampered download fails hash check
     let putAttempts = 0;
@@ -510,10 +503,7 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
     fs.writeFileSync(path.join(repoA, ".env"), "TOP_SECRET=do_not_upload\n");
 
     fs.mkdirSync(path.join(repoA, "src/bin"), { recursive: true });
-    fs.writeFileSync(
-      path.join(repoA, "src/app.ts"),
-      "export const hello = 'world';\n"
-    );
+    fs.writeFileSync(path.join(repoA, "src/app.ts"), "export const hello = 'world';\n");
     fs.writeFileSync(
       path.join(repoA, "src/bin/asset.bin"),
       Buffer.from([0x00, 0x01, 0xfe, 0xff, 0x42])
@@ -625,19 +615,16 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
       configDir,
     });
 
-    const headBefore = fs.readFileSync(
-      path.join(repoB, ".reposphere/refs/heads/main"),
-      "utf8"
-    );
+    const headBefore = fs.readFileSync(path.join(repoB, ".reposphere/refs/heads/main"), "utf8");
     const snapshotBefore = snapshotTreeBytes(repoB);
 
     const divergedPull = await execCli({ args: ["pull"], cwd: repoB, configDir });
     expect(divergedPull.status).not.toBe(0);
     expect(divergedPull.stderr).toContain("NON_FAST_FORWARD");
     expect(divergedPull.stderr).toContain("diverged");
-    expect(
-      fs.readFileSync(path.join(repoB, ".reposphere/refs/heads/main"), "utf8")
-    ).toBe(headBefore);
+    expect(fs.readFileSync(path.join(repoB, ".reposphere/refs/heads/main"), "utf8")).toBe(
+      headBefore
+    );
     expect(snapshotTreeBytes(repoB)).toEqual(snapshotBefore);
     expect(fs.existsSync(path.join(repoB, "remote-only.txt"))).toBe(false);
 

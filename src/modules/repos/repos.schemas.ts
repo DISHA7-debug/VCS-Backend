@@ -44,10 +44,7 @@ export const createV1RepoSchema = {
       description: z.string().trim().max(1000).optional(),
       visibility: z.enum(["public", "private"]).optional(),
       defaultBranch: z.string().trim().min(1).max(120).optional(),
-      topics: z
-        .array(z.string().trim().toLowerCase().min(1).max(50))
-        .max(20)
-        .optional(),
+      topics: z.array(z.string().trim().toLowerCase().min(1).max(50)).max(20).optional(),
     })
     .strict(),
   query: emptyQuerySchema,
@@ -60,10 +57,7 @@ export const updateV1RepoSchema = {
       description: z.string().trim().max(1000).optional(),
       visibility: z.enum(["public", "private"]).optional(),
       defaultBranch: z.string().trim().min(1).max(120).optional(),
-      topics: z
-        .array(z.string().trim().toLowerCase().min(1).max(50))
-        .max(20)
-        .optional(),
+      topics: z.array(z.string().trim().toLowerCase().min(1).max(50)).max(20).optional(),
     })
     .strict()
     .refine(

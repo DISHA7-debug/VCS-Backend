@@ -18,9 +18,7 @@ export function validateBranchName(rawName: string): string {
 }
 
 export async function listRepoBranches(repoId: string): Promise<BranchDocument[]> {
-  return BranchModel.find({ repo: repoId })
-    .sort({ name: 1 })
-    .maxTimeMS(LIMITS.QUERY_MAX_TIME_MS);
+  return BranchModel.find({ repo: repoId }).sort({ name: 1 }).maxTimeMS(LIMITS.QUERY_MAX_TIME_MS);
 }
 
 export async function findRepoBranch(
@@ -28,9 +26,7 @@ export async function findRepoBranch(
   branchName: string
 ): Promise<BranchDocument | null> {
   const name = validateBranchName(branchName);
-  return BranchModel.findOne({ repo: repoId, name }).maxTimeMS(
-    LIMITS.QUERY_MAX_TIME_MS
-  );
+  return BranchModel.findOne({ repo: repoId, name }).maxTimeMS(LIMITS.QUERY_MAX_TIME_MS);
 }
 
 export async function createRepoBranch(params: {
@@ -106,17 +102,12 @@ export async function updateBranchHeadOptimistic(params: {
       });
     } catch (err) {
       if (isMongoDuplicateKey(err)) {
-        throw ApiError.conflict(
-          "Branch already exists (non-fast-forward)",
-          "NON_FAST_FORWARD"
-        );
+        throw ApiError.conflict("Branch already exists (non-fast-forward)", "NON_FAST_FORWARD");
       }
       throw err;
     }
   } else {
-    const existing = await BranchModel.findOne({ repo: params.repoId, name }).select(
-      "protected"
-    );
+    const existing = await BranchModel.findOne({ repo: params.repoId, name }).select("protected");
     if (!existing) {
       throw ApiError.conflict(
         "Branch state changed concurrently (non-fast-forward)",
@@ -124,10 +115,7 @@ export async function updateBranchHeadOptimistic(params: {
       );
     }
     if (existing.protected) {
-      throw ApiError.forbidden(
-        `Branch '${name}' is protected`,
-        "PROTECTED_BRANCH"
-      );
+      throw ApiError.forbidden(`Branch '${name}' is protected`, "PROTECTED_BRANCH");
     }
 
     updatedBranch = await BranchModel.findOneAndUpdate(
@@ -144,10 +132,7 @@ export async function updateBranchHeadOptimistic(params: {
     }
   }
 
-  await RepositoryModel.updateOne(
-    { _id: params.repoId },
-    { $set: { pushedAt: new Date() } }
-  );
+  await RepositoryModel.updateOne({ _id: params.repoId }, { $set: { pushedAt: new Date() } });
 
   return updatedBranch;
 }

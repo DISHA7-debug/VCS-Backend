@@ -34,11 +34,7 @@ export function sanitizeValue(target: unknown): unknown {
   return clean;
 }
 
-export function mongoSanitizeMiddleware(
-  req: Request,
-  _res: Response,
-  next: NextFunction
-): void {
+export function mongoSanitizeMiddleware(req: Request, _res: Response, next: NextFunction): void {
   if (req.body !== undefined) {
     req.body = sanitizeValue(req.body);
   }

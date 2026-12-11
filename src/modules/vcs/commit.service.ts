@@ -43,9 +43,7 @@ export interface VerifiedCommitData {
   committedAt: Date;
 }
 
-export function verifyAndNormalizeCommit(
-  input: CommitPayloadInput
-): VerifiedCommitData {
+export function verifyAndNormalizeCommit(input: CommitPayloadInput): VerifiedCommitData {
   try {
     const claimedHash = assertSha256Hex(input.hash, "commit hash");
     const claimedTreeHash = assertSha256Hex(input.treeHash, "treeHash");
@@ -53,10 +51,7 @@ export function verifyAndNormalizeCommit(
     const computedTreeHash = hashTree(normalizedTree);
 
     if (computedTreeHash !== claimedTreeHash) {
-      throw ApiError.badRequest(
-        "HASH_MISMATCH",
-        `Tree hash mismatch for commit ${claimedHash}`
-      );
+      throw ApiError.badRequest("HASH_MISMATCH", `Tree hash mismatch for commit ${claimedHash}`);
     }
 
     const computedCommitHash = hashCommit({
@@ -154,16 +149,10 @@ export async function getCommitByHash(
   repoId: string,
   hash: string
 ): Promise<CommitDocument | null> {
-  return CommitModel.findOne({ repo: repoId, hash }).maxTimeMS(
-    LIMITS.QUERY_MAX_TIME_MS
-  );
+  return CommitModel.findOne({ repo: repoId, hash }).maxTimeMS(LIMITS.QUERY_MAX_TIME_MS);
 }
 
-export async function listRepoCommits(params: {
-  repoId: string;
-  cursor?: string;
-  limit?: number;
-}) {
+export async function listRepoCommits(params: { repoId: string; cursor?: string; limit?: number }) {
   const limit = clampPageLimit(params.limit);
   const decoded = decodeCursor(params.cursor);
   const cursorFilter = buildCursorFilter(decoded);
@@ -180,15 +169,11 @@ export async function listRepoCommits(params: {
 
   const hasMore = docs.length > limit;
   const pageDocs = hasMore ? docs.slice(0, limit) : docs;
-  const last = pageDocs[pageDocs.length - 1] as
-    | { createdAt?: Date; _id: unknown }
-    | undefined;
+  const last = pageDocs[pageDocs.length - 1] as { createdAt?: Date; _id: unknown } | undefined;
 
   return {
     items: pageDocs,
     nextCursor:
-      hasMore && last?.createdAt
-        ? encodeCursor(new Date(last.createdAt), String(last._id))
-        : null,
+      hasMore && last?.createdAt ? encodeCursor(new Date(last.createdAt), String(last._id)) : null,
   };
 }

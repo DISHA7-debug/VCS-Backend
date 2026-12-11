@@ -22,8 +22,7 @@ import {
   validateBranchName,
 } from "../src/modules/vcs/branch.service";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 function makeSignedCommit(params: {
   entries: TreeEntry[];
@@ -112,14 +111,14 @@ describe("Task 2.2: Commit & Branch models, tree cap, hash recomputation, and op
     expect(verified.hash).toBe(validCommit.hash);
 
     // Spoofed tree hash
-    expect(() =>
-      verifyAndNormalizeCommit({ ...validCommit, treeHash: "0".repeat(64) })
-    ).toThrow(/Tree hash mismatch/);
+    expect(() => verifyAndNormalizeCommit({ ...validCommit, treeHash: "0".repeat(64) })).toThrow(
+      /Tree hash mismatch/
+    );
 
     // Spoofed commit hash
-    expect(() =>
-      verifyAndNormalizeCommit({ ...validCommit, hash: "f".repeat(64) })
-    ).toThrow(/Commit hash mismatch/);
+    expect(() => verifyAndNormalizeCommit({ ...validCommit, hash: "f".repeat(64) })).toThrow(
+      /Commit hash mismatch/
+    );
 
     // Hostile path traversal / reserved segment
     expect(() =>
@@ -130,15 +129,12 @@ describe("Task 2.2: Commit & Branch models, tree cap, hash recomputation, and op
     ).toThrow(/not contain '\.' or '\.\.'/);
 
     // Over 5000 entries rejected cleanly
-    const overCapTree: TreeEntry[] = Array.from(
-      { length: MAX_FILES_PER_COMMIT + 1 },
-      (_, i) => ({
-        path: `f/${i}.txt`,
-        blob: blobHash,
-        size: 12,
-        mode: "100644",
-      })
-    );
+    const overCapTree: TreeEntry[] = Array.from({ length: MAX_FILES_PER_COMMIT + 1 }, (_, i) => ({
+      path: `f/${i}.txt`,
+      blob: blobHash,
+      size: 12,
+      mode: "100644",
+    }));
     expect(() =>
       verifyAndNormalizeCommit({
         ...validCommit,
@@ -209,9 +205,7 @@ describe("Task 2.2: Commit & Branch models, tree cap, hash recomputation, and op
     const rejected = initialResults.filter((r) => r.status === "rejected");
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
-    expect((rejected[0] as PromiseRejectedResult).reason.code).toBe(
-      "NON_FAST_FORWARD"
-    );
+    expect((rejected[0] as PromiseRejectedResult).reason.code).toBe("NON_FAST_FORWARD");
 
     // Concurrent updates against c1: exactly one wins, second gets NON_FAST_FORWARD (409)
     const raceResults = await Promise.allSettled([

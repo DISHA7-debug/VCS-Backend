@@ -29,18 +29,13 @@ export interface PolicyIssue {
   author: string | { toString(): string };
 }
 
-export function getRepoRole(
-  user: PolicyUser | null | undefined,
-  repo: PolicyRepo
-): RepoRole {
+export function getRepoRole(user: PolicyUser | null | undefined, repo: PolicyRepo): RepoRole {
   if (!user) return "none";
   if (String(repo.owner) === user.id) {
     return "owner";
   }
 
-  const collaborator = repo.collaborators?.find(
-    (entry) => String(entry.user) === user.id
-  );
+  const collaborator = repo.collaborators?.find((entry) => String(entry.user) === user.id);
   return collaborator ? collaborator.role : "none";
 }
 

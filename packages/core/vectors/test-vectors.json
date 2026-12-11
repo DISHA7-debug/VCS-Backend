@@ -104,9 +104,7 @@
       "name": "child_commit",
       "input": {
         "treeHash": "0ca1e6401bf8d35c2b40cd2342cf769e9ffe73fdf01d540b5190bfeedb0881fd",
-        "parents": [
-          "6d8ba6a61c90b18c922648de54efc2c5d04d1b0638e3868e76180a6c799d90a2"
-        ],
+        "parents": ["6d8ba6a61c90b18c922648de54efc2c5d04d1b0638e3868e76180a6c799d90a2"],
         "authorName": "Alice",
         "authorEmail": "alice@example.com",
         "timestampSeconds": 1765300100,
@@ -167,40 +165,20 @@
   },
   "collisions": [
     {
-      "paths": [
-        "README.md",
-        "readme.md"
-      ],
-      "expectedKeys": [
-        "readme.md"
-      ]
+      "paths": ["README.md", "readme.md"],
+      "expectedKeys": ["readme.md"]
     },
     {
-      "paths": [
-        "docs/café.txt",
-        "docs/café.txt",
-        "docs/CAFÉ.txt"
-      ],
-      "expectedKeys": [
-        "docs/café.txt"
-      ]
+      "paths": ["docs/café.txt", "docs/café.txt", "docs/CAFÉ.txt"],
+      "expectedKeys": ["docs/café.txt"]
     },
     {
-      "paths": [
-        "src/a.ts",
-        "src/b.ts"
-      ],
+      "paths": ["src/a.ts", "src/b.ts"],
       "expectedKeys": []
     }
   ],
   "hostile": {
-    "invalidModes": [
-      "120000",
-      "040000",
-      "100664",
-      "755",
-      ""
-    ],
+    "invalidModes": ["120000", "040000", "100664", "755", ""],
     "forgedAuthors": [
       {
         "name": "inject",

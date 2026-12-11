@@ -28,16 +28,12 @@ describe("Task 1.5: Security middleware (helmet, CORS allowlist, sanitize, body 
       rateLimitEnabled: false,
     });
 
-    const allowed = await request(app)
-      .get("/healthz")
-      .set("Origin", "https://app.example.com");
+    const allowed = await request(app).get("/healthz").set("Origin", "https://app.example.com");
     expect(allowed.status).toBe(200);
     expect(allowed.headers["access-control-allow-origin"]).toBe("https://app.example.com");
     expect(allowed.headers["access-control-allow-credentials"]).toBe("true");
 
-    const denied = await request(app)
-      .get("/healthz")
-      .set("Origin", "https://evil.attacker.com");
+    const denied = await request(app).get("/healthz").set("Origin", "https://evil.attacker.com");
     expect(denied.status).toBe(403);
     expect(denied.body.error.code).toBe("CORS_ORIGIN_DENIED");
     expect(denied.headers["access-control-allow-origin"]).toBeUndefined();
@@ -104,9 +100,7 @@ describe("Task 1.5: Security middleware (helmet, CORS allowlist, sanitize, body 
 
     expect((await request(app).post("/test-limited")).status).toBe(200);
     expect((await request(app).post("/test-limited")).status).toBe(200);
-    const limited = await request(app)
-      .post("/test-limited")
-      .set("X-Request-Id", "rl-req-1");
+    const limited = await request(app).post("/test-limited").set("X-Request-Id", "rl-req-1");
     expect(limited.status).toBe(429);
     expect(limited.body).toEqual({
       error: {

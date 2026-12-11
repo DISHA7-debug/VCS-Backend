@@ -40,9 +40,7 @@ export interface RepoConfig {
   };
 }
 
-export type HeadState =
-  | { type: "ref"; branch: string }
-  | { type: "detached"; hash: string };
+export type HeadState = { type: "ref"; branch: string } | { type: "detached"; hash: string };
 
 export type StagingEntry =
   | {

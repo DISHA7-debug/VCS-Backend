@@ -60,10 +60,7 @@ export function initRepositoryStorage(params: {
   const root = path.resolve(params.targetDir);
   const metaDir = reposphereDir(root);
   if (fs.existsSync(metaDir)) {
-    throw new CliError(
-      "ALREADY_INITIALIZED",
-      `Repository already initialized at ${root}`
-    );
+    throw new CliError("ALREADY_INITIALIZED", `Repository already initialized at ${root}`);
   }
 
   const branch = assertValidBranchName(params.defaultBranch ?? "main");
@@ -77,10 +74,7 @@ export function initRepositoryStorage(params: {
     ...(params.remote ? { remote: params.remote } : {}),
   };
 
-  atomicWriteFile(
-    path.join(metaDir, "config.json"),
-    JSON.stringify(config, null, 2) + "\n"
-  );
+  atomicWriteFile(path.join(metaDir, "config.json"), JSON.stringify(config, null, 2) + "\n");
   writeHead(root, { type: "ref", branch });
   writeStagingIndex(root, { version: 1, entries: {} });
 
@@ -88,9 +82,7 @@ export function initRepositoryStorage(params: {
 }
 
 export function readRepoConfig(repoRoot: string): RepoConfig {
-  const config = safeReadJson<RepoConfig>(
-    path.join(reposphereDir(repoRoot), "config.json")
-  );
+  const config = safeReadJson<RepoConfig>(path.join(reposphereDir(repoRoot), "config.json"));
   if (!config) {
     throw new CliError("CORRUPT_REPO", "Missing .reposphere/config.json");
   }
@@ -137,11 +129,7 @@ export function readBranchHead(repoRoot: string, branchName: string): string | n
   return assertSha256Hex(hash, `branch '${branchName}' head`);
 }
 
-export function writeBranchHead(
-  repoRoot: string,
-  branchName: string,
-  hash: string
-): void {
+export function writeBranchHead(repoRoot: string, branchName: string, hash: string): void {
   const validHash = assertSha256Hex(hash, "branch head");
   atomicWriteFile(branchRefPath(repoRoot, branchName), validHash + "\n");
 }
@@ -255,10 +243,7 @@ export function commitFilePath(repoRoot: string, hash: string): string {
 
 export function saveCommit(repoRoot: string, commit: LocalCommit): void {
   assertSha256Hex(commit.hash, "commit hash");
-  atomicWriteFile(
-    commitFilePath(repoRoot, commit.hash),
-    JSON.stringify(commit, null, 2) + "\n"
-  );
+  atomicWriteFile(commitFilePath(repoRoot, commit.hash), JSON.stringify(commit, null, 2) + "\n");
 }
 
 export function readCommit(repoRoot: string, hash: string): LocalCommit | null {
@@ -266,7 +251,10 @@ export function readCommit(repoRoot: string, hash: string): LocalCommit | null {
   return safeReadJson<LocalCommit>(commitFilePath(repoRoot, hash));
 }
 
-export function resolveRefOrCommit(repoRoot: string, refOrHash: string): {
+export function resolveRefOrCommit(
+  repoRoot: string,
+  refOrHash: string
+): {
   commitHash: string;
   branchName: string | null;
 } {

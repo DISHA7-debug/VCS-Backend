@@ -8,10 +8,7 @@ import {
   type PushInitInput,
 } from "./transfer.service";
 
-export async function pushInitController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function pushInitController(req: Request, res: Response): Promise<void> {
   const input = (res.locals.validated?.body ?? req.body) as PushInitInput;
   const result = await initPush({
     repo: req.repoDoc!,
@@ -21,10 +18,7 @@ export async function pushInitController(
   res.status(200).json(result);
 }
 
-export async function pushFinalizeController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function pushFinalizeController(req: Request, res: Response): Promise<void> {
   const input = (res.locals.validated?.body ?? req.body) as PushFinalizeInput;
   const result = await finalizePush({
     repo: req.repoDoc!,
@@ -35,10 +29,7 @@ export async function pushFinalizeController(
   res.status(200).json(result);
 }
 
-export async function pullPlanController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function pullPlanController(req: Request, res: Response): Promise<void> {
   const query = (res.locals.validated?.query ?? {}) as {
     branch?: string;
     have?: string;
@@ -51,10 +42,7 @@ export async function pullPlanController(
   res.status(200).json(result);
 }
 
-export async function blobDownloadUrlsController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function blobDownloadUrlsController(req: Request, res: Response): Promise<void> {
   const body = (res.locals.validated?.body ?? req.body) as {
     hashes: string[];
   };

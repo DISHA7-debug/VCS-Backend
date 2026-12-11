@@ -45,8 +45,7 @@ describe("Safe populate, password select:false, and email stripping on /api/v1",
     assert.equal(created.status, 201);
 
     const allRes = await ctx.request("GET", "/api/v1/repos");
-    const allRepos = (allRes.body as { items: Array<{ owner: Record<string, unknown> }> })
-      .items;
+    const allRepos = (allRes.body as { items: Array<{ owner: Record<string, unknown> }> }).items;
     assert.equal(allRes.status, 200);
     assert.equal(allRepos.length, 1);
     assert.equal(allRepos[0]?.owner.username, "alice");

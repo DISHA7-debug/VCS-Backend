@@ -3,12 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { atomicWriteFile, safeReadJson } from "./fs-utils";
-import {
-  CliError,
-  type CredentialsFile,
-  type ProfileCredentials,
-  type RemoteSpec,
-} from "./types";
+import { CliError, type CredentialsFile, type ProfileCredentials, type RemoteSpec } from "./types";
 
 const LOCALHOST_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -120,9 +115,7 @@ export function loadCredentials(profile?: string): ProfileCredentials | null {
   };
 }
 
-export async function readTokenSecurely(options: {
-  tokenStdin?: boolean;
-}): Promise<string> {
+export async function readTokenSecurely(options: { tokenStdin?: boolean }): Promise<string> {
   const envToken = process.env.REPOSPHERE_TOKEN?.trim();
   if (envToken && !options.tokenStdin) {
     return envToken;
@@ -192,11 +185,11 @@ export async function readTokenSecurely(options: {
   });
 }
 
-export function parseRemoteTarget(
-  rawRemote: string,
-  fallbackApiUrl?: string
-): RemoteSpec {
-  const trimmed = rawRemote.trim().replace(/\.git$/i, "").replace(/\/+$/, "");
+export function parseRemoteTarget(rawRemote: string, fallbackApiUrl?: string): RemoteSpec {
+  const trimmed = rawRemote
+    .trim()
+    .replace(/\.git$/i, "")
+    .replace(/\/+$/, "");
 
   if (trimmed.includes("://")) {
     const parsed = new URL(trimmed);

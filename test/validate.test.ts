@@ -9,8 +9,7 @@ describe("Task 1.4: zod request validation middleware", () => {
   let validToken: string;
 
   beforeAll(() => {
-    process.env.JWT_ACCESS_SECRET =
-      process.env.JWT_ACCESS_SECRET || "x".repeat(32);
+    process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
     validToken = signAccessToken({
       userId: "650000000000000000000001",
       role: "user",

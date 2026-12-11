@@ -7,17 +7,9 @@ import { CliError } from "./types";
 export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES_PER_COMMIT = 5000;
 
-export const ALWAYS_IGNORED_SEGMENTS = new Set([
-  ".reposphere",
-  ".git",
-  "node_modules",
-]);
+export const ALWAYS_IGNORED_SEGMENTS = new Set([".reposphere", ".git", "node_modules"]);
 
-const SAFE_ENV_TEMPLATE_FILES = new Set([
-  ".env.example",
-  ".env.sample",
-  ".env.template",
-]);
+const SAFE_ENV_TEMPLATE_FILES = new Set([".env.example", ".env.sample", ".env.template"]);
 
 export interface WorkingFileInfo {
   relPath: string;
@@ -63,9 +55,7 @@ export function safeReadJson<T>(filePath: string): T | null {
   return JSON.parse(raw) as T;
 }
 
-export async function hashBlobFile(
-  absPath: string
-): Promise<{ hash: string; size: number }> {
+export async function hashBlobFile(absPath: string): Promise<{ hash: string; size: number }> {
   const stat = fs.lstatSync(absPath);
   if (stat.isSymbolicLink()) {
     throw new CliError("SYMLINK_UNSUPPORTED", `Symlinks are not supported: ${absPath}`);
@@ -290,14 +280,8 @@ export function ensurePathInsideRoot(repoRoot: string, relPath: string): string 
   assertValidRepoPath(relPath);
   const rootResolved = path.resolve(repoRoot);
   const targetResolved = path.resolve(rootResolved, relPath);
-  if (
-    targetResolved !== rootResolved &&
-    !targetResolved.startsWith(rootResolved + path.sep)
-  ) {
-    throw new CliError(
-      "UNSAFE_PATH",
-      `Path escapes repository root: ${relPath}`
-    );
+  if (targetResolved !== rootResolved && !targetResolved.startsWith(rootResolved + path.sep)) {
+    throw new CliError("UNSAFE_PATH", `Path escapes repository root: ${relPath}`);
   }
   return targetResolved;
 }

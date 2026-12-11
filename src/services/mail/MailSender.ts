@@ -49,10 +49,7 @@ export class InMemoryMailSender implements MailSender {
 
 class NoopLogMailSender implements MailSender {
   async send(message: MailMessage): Promise<void> {
-    logger.warn(
-      { subject: message.subject },
-      "SMTP_URL not configured; skipping email delivery"
-    );
+    logger.warn({ subject: message.subject }, "SMTP_URL not configured; skipping email delivery");
   }
 }
 

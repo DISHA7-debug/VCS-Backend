@@ -9,14 +9,8 @@ export const registerSchema = {
         .string()
         .trim()
         .toLowerCase()
-        .regex(
-          USERNAME_REGEX,
-          "Username must be 3-39 lowercase letters, numbers, or hyphens"
-        )
-        .refine(
-          (value) => !isReservedUsername(value),
-          "This username is reserved"
-        ),
+        .regex(USERNAME_REGEX, "Username must be 3-39 lowercase letters, numbers, or hyphens")
+        .refine((value) => !isReservedUsername(value), "This username is reserved"),
       email: z.string().trim().toLowerCase().email(),
       password: z.string().min(10).max(128),
     })

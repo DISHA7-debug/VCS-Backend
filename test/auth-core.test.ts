@@ -1,12 +1,4 @@
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-  vi,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import request from "supertest";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
@@ -15,8 +7,7 @@ import { UserModel } from "../src/db/models/User";
 import { RefreshTokenModel } from "../src/db/models/RefreshToken";
 import * as passwordModule from "../src/modules/auth/password";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 function extractCookieValue(setCookieHeader: string[] | undefined, name: string): string | null {
   const entry = setCookieHeader?.find((c) => c.startsWith(`${name}=`));
@@ -175,9 +166,9 @@ describe("Task 1.6 (Part 1): Core auth (argon2id, register, login, refresh, logo
         email: "devuser@example.com",
         password: "DevStrong!Password2026",
       });
-      const cookieLine = (
-        res.headers["set-cookie"] as unknown as string[] | undefined
-      )?.find((c) => c.startsWith("rsp_refresh="));
+      const cookieLine = (res.headers["set-cookie"] as unknown as string[] | undefined)?.find((c) =>
+        c.startsWith("rsp_refresh=")
+      );
       expect(cookieLine).toContain("HttpOnly");
       expect(cookieLine).not.toContain("Secure");
     } finally {

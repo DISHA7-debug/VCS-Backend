@@ -88,9 +88,7 @@ export async function createPersonalAccessToken(params: {
   };
 }
 
-export async function listUserPersonalAccessTokens(
-  userId: string
-): Promise<SafePatDto[]> {
+export async function listUserPersonalAccessTokens(userId: string): Promise<SafePatDto[]> {
   const docs = await PersonalAccessTokenModel.find({
     user: userId,
     revokedAt: null,

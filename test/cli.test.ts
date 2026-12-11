@@ -5,14 +5,8 @@ import path from "node:path";
 
 describe("Phase 2C: Standalone bundled TypeScript CLI package", () => {
   it("API entrypoint no longer imports yargs", () => {
-    const serverSrc = fs.readFileSync(
-      path.resolve(process.cwd(), "src/server.ts"),
-      "utf8"
-    );
-    const appSrc = fs.readFileSync(
-      path.resolve(process.cwd(), "src/app.ts"),
-      "utf8"
-    );
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), "src/server.ts"), "utf8");
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), "src/app.ts"), "utf8");
     expect(serverSrc).not.toContain("yargs");
     expect(appSrc).not.toContain("yargs");
   });

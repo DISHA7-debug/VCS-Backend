@@ -16,8 +16,7 @@ import {
   type RepoAction,
 } from "../src/policies/repoPolicy";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 describe("Task 1.7: authenticate, central can() policy, authorize() middleware, and cross-role IDOR matrix", () => {
   const ownerId = "owner-user-id";
@@ -147,13 +146,9 @@ describe("Task 1.7: authenticate, central can() policy, authorize() middleware, 
     }
 
     // Authenticated non-member CAN edit their own issue on a public repo
-    expect(
-      can(outsiderUser, "issue:edit_own", publicRepo, { author: outsiderId })
-    ).toBe(true);
+    expect(can(outsiderUser, "issue:edit_own", publicRepo, { author: outsiderId })).toBe(true);
     // Authenticated non-member CANNOT edit their own old issue if repo turns private
-    expect(
-      can(outsiderUser, "issue:edit_own", privateRepo, { author: outsiderId })
-    ).toBe(false);
+    expect(can(outsiderUser, "issue:edit_own", privateRepo, { author: outsiderId })).toBe(false);
   });
 
   describe("authenticate + authorize middleware integration matrix", () => {
@@ -232,8 +227,7 @@ describe("Task 1.7: authenticate, central can() policy, authorize() middleware, 
 
     beforeAll(async () => {
       process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-      process.env.REFRESH_TOKEN_PEPPER =
-        process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+      process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
       await mongoose.connect(`${TEST_MONGO_URI}_policy_idor`);
     });
 
@@ -251,11 +245,13 @@ describe("Task 1.7: authenticate, central can() policy, authorize() middleware, 
       ]);
 
       const register = async (username: string) => {
-        const res = await request(app).post("/api/v1/auth/register").send({
-          username,
-          email: `${username}@example.com`,
-          password: "Strong!Password2026",
-        });
+        const res = await request(app)
+          .post("/api/v1/auth/register")
+          .send({
+            username,
+            email: `${username}@example.com`,
+            password: "Strong!Password2026",
+          });
         return {
           token: res.body.accessToken as string,
           id: res.body.user.id as string,

@@ -43,12 +43,7 @@ Options:
 
 function rejectCliTokenFlag(argv: string[]): void {
   for (const arg of argv) {
-    if (
-      arg === "--token" ||
-      arg === "-t" ||
-      arg.startsWith("--token=") ||
-      arg.startsWith("-t=")
-    ) {
+    if (arg === "--token" || arg === "-t" || arg.startsWith("--token=") || arg.startsWith("-t=")) {
       throw new CliError(
         "TOKEN_ARG_FORBIDDEN",
         "Passing tokens via --token/-t CLI arguments is forbidden (leaks in shell history and process listings). Use interactive prompt, --token-stdin, or REPOSPHERE_TOKEN."

@@ -35,9 +35,7 @@ describe("Task 2.1 Hardening: Server workspace & commit verification against sha
     }
 
     for (const c of vectors.collisions) {
-      expect(
-        detectTreeCollisions(c.paths).map((x) => x.normalizedKey)
-      ).toEqual(c.expectedKeys);
+      expect(detectTreeCollisions(c.paths).map((x) => x.normalizedKey)).toEqual(c.expectedKeys);
     }
   });
 

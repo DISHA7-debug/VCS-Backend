@@ -1,10 +1,7 @@
 import { CoreValidationError, validateUsername } from "@reposphere/core";
 import { LIMITS } from "../../config/constants";
 import { UserModel, type UserDocument } from "../../db/models/User";
-import {
-  hasPatScope,
-  type AuthenticatedUser,
-} from "../../middleware/authenticate";
+import { hasPatScope, type AuthenticatedUser } from "../../middleware/authenticate";
 import { ApiError } from "../../utils/apiError";
 import { isMongoDuplicateKey } from "../../utils/mongo";
 import { toSafeUserDto, type SafeUserDto } from "../auth/auth.service";
@@ -52,10 +49,7 @@ export async function updateSelfProfile(
       .select("_id")
       .lean();
     if (existing) {
-      throw ApiError.conflict(
-        "That username is already taken",
-        "USERNAME_TAKEN"
-      );
+      throw ApiError.conflict("That username is already taken", "USERNAME_TAKEN");
     }
     setFields.username = normalizedUsername;
   }
@@ -71,10 +65,7 @@ export async function updateSelfProfile(
     );
   } catch (err) {
     if (isMongoDuplicateKey(err)) {
-      throw ApiError.conflict(
-        "That username is already taken",
-        "USERNAME_TAKEN"
-      );
+      throw ApiError.conflict("That username is already taken", "USERNAME_TAKEN");
     }
     throw err;
   }
@@ -85,9 +76,7 @@ export async function updateSelfProfile(
   return toSelfUserDto(user);
 }
 
-export async function getPublicUserByUsername(
-  username: string
-): Promise<SafeUserDto> {
+export async function getPublicUserByUsername(username: string): Promise<SafeUserDto> {
   const user = await UserModel.findOne({
     username: username.trim().toLowerCase(),
   }).maxTimeMS(LIMITS.QUERY_MAX_TIME_MS);
@@ -125,10 +114,7 @@ export async function listUserVisibleRepos(params: {
     : canReadPrivate
       ? {
           owner: targetId,
-          $or: [
-            { visibility: "public" },
-            { "collaborators.user": params.viewer!.id },
-          ],
+          $or: [{ visibility: "public" }, { "collaborators.user": params.viewer!.id }],
         }
       : { owner: targetId, visibility: "public" };
 

@@ -8,18 +8,12 @@ import {
   readRepoTree,
 } from "./read.service";
 
-export async function listBranchesController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function listBranchesController(req: Request, res: Response): Promise<void> {
   const result = await listBranchesForRead(req.repoDoc!);
   res.status(200).json(result);
 }
 
-export async function listCommitsController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function listCommitsController(req: Request, res: Response): Promise<void> {
   const query = (res.locals.validated?.query ?? {}) as {
     branch?: string;
     cursor?: string;
@@ -34,10 +28,7 @@ export async function listCommitsController(
   res.status(200).json(result);
 }
 
-export async function getCommitDetailController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function getCommitDetailController(req: Request, res: Response): Promise<void> {
   const params = (res.locals.validated?.params ?? req.params) as { hash: string };
   const result = await getRepoCommitDetail({
     repo: req.repoDoc!,
@@ -46,10 +37,7 @@ export async function getCommitDetailController(
   res.status(200).json(result);
 }
 
-export async function readTreeController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function readTreeController(req: Request, res: Response): Promise<void> {
   const params = (res.locals.validated?.params ?? req.params) as {
     ref: string;
     path?: string | string[];
@@ -62,10 +50,7 @@ export async function readTreeController(
   res.status(200).json(result);
 }
 
-export async function readBlobController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function readBlobController(req: Request, res: Response): Promise<void> {
   const params = (res.locals.validated?.params ?? req.params) as {
     ref: string;
     path: string | string[];
@@ -92,10 +77,7 @@ export async function readBlobController(
       : "private, max-age=300"
   );
   if (result.mode === "presigned") {
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${result.filename}"`
-    );
+    res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
     res.status(200).json(result);
     return;
   }
@@ -109,10 +91,7 @@ export async function readBlobController(
   res.status(200).json(result);
 }
 
-export async function compareRefsController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function compareRefsController(req: Request, res: Response): Promise<void> {
   const params = (res.locals.validated?.params ?? req.params) as { range: string };
   const result = await compareRepoRefs({
     repo: req.repoDoc!,

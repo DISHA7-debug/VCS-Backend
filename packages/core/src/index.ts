@@ -38,4 +38,3 @@ export {
   validateUsername,
   validateBranchNameCore,
 } from "./identifiers";
-

@@ -6,10 +6,7 @@ import { CommitModel } from "../../db/models/Commit";
 import { IssueModel } from "../../db/models/Issue";
 import { PushSessionModel } from "../../db/models/PushSession";
 import { RepoBlobModel } from "../../db/models/RepoBlob";
-import {
-  RepositoryModel,
-  type RepositoryDocument,
-} from "../../db/models/Repository";
+import { RepositoryModel, type RepositoryDocument } from "../../db/models/Repository";
 import { UserModel } from "../../db/models/User";
 import { type PolicyRepo } from "../../policies/repoPolicy";
 import { ApiError } from "../../utils/apiError";
@@ -87,9 +84,7 @@ export function toSafeRepoDto(
   }
 ): SafeRepoDto {
   const ownerField =
-    typeof repo.owner === "object" &&
-    repo.owner !== null &&
-    "username" in repo.owner
+    typeof repo.owner === "object" && repo.owner !== null && "username" in repo.owner
       ? {
           id: String(repo.owner._id),
           username: repo.owner.username,
@@ -192,9 +187,7 @@ export async function listRepositories(params: {
   const decoded = decodeCursor(params.cursor);
   const cursorFilter = buildCursorFilter(decoded);
 
-  const queryFilter = cursorFilter
-    ? { $and: [params.filter, cursorFilter] }
-    : params.filter;
+  const queryFilter = cursorFilter ? { $and: [params.filter, cursorFilter] } : params.filter;
 
   const sortSpec: Record<string, 1 | -1> =
     params.sort === "stars" && !decoded
@@ -210,16 +203,12 @@ export async function listRepositories(params: {
 
   const hasMore = docs.length > limit;
   const pageDocs = hasMore ? docs.slice(0, limit) : docs;
-  const last = pageDocs[pageDocs.length - 1] as
-    | { createdAt?: Date; _id: unknown }
-    | undefined;
+  const last = pageDocs[pageDocs.length - 1] as { createdAt?: Date; _id: unknown } | undefined;
 
   return {
     items: pageDocs.map((doc) => toSafeRepoDto(doc as never)),
     nextCursor:
-      hasMore && last?.createdAt
-        ? encodeCursor(new Date(last.createdAt), String(last._id))
-        : null,
+      hasMore && last?.createdAt ? encodeCursor(new Date(last.createdAt), String(last._id)) : null,
   };
 }
 

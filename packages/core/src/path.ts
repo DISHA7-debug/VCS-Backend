@@ -11,9 +11,7 @@ export class CoreValidationError extends Error {
   }
 }
 
-export type PathValidationResult =
-  | { ok: true; path: string }
-  | { ok: false; reason: string };
+export type PathValidationResult = { ok: true; path: string } | { ok: false; reason: string };
 
 export interface TreePathCollision {
   normalizedKey: string;
@@ -103,9 +101,6 @@ export function detectTreeCollisions(paths: readonly string[]): TreePathCollisio
   }
 
   return collisions.sort((a, b) =>
-    Buffer.compare(
-      Buffer.from(a.normalizedKey, "utf8"),
-      Buffer.from(b.normalizedKey, "utf8")
-    )
+    Buffer.compare(Buffer.from(a.normalizedKey, "utf8"), Buffer.from(b.normalizedKey, "utf8"))
   );
 }

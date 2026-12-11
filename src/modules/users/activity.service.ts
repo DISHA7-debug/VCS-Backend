@@ -1,10 +1,7 @@
 import { LIMITS } from "../../config/constants";
 import { ActivityDailyModel } from "../../db/models/ActivityDaily";
 import { UserModel } from "../../db/models/User";
-import {
-  hasPatScope,
-  type AuthenticatedUser,
-} from "../../middleware/authenticate";
+import { hasPatScope, type AuthenticatedUser } from "../../middleware/authenticate";
 import { ApiError } from "../../utils/apiError";
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -16,10 +13,7 @@ export function toUtcDateKey(date = new Date()): string {
 
 function parseStrictUtcDate(raw: string, label: string): Date {
   if (!DATE_REGEX.test(raw)) {
-    throw ApiError.badRequest(
-      "INVALID_DATE",
-      `${label} must be formatted as YYYY-MM-DD`
-    );
+    throw ApiError.badRequest("INVALID_DATE", `${label} must be formatted as YYYY-MM-DD`);
   }
   const parsed = new Date(`${raw}T00:00:00.000Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== raw) {
@@ -72,9 +66,7 @@ export async function getUserActivity(params: {
   const today = parseStrictUtcDate(toUtcDateKey(), "today");
   const defaultFrom = new Date(today.getTime() - 365 * 86_400_000);
 
-  const toDate = params.to
-    ? parseStrictUtcDate(params.to, "to")
-    : today;
+  const toDate = params.to ? parseStrictUtcDate(params.to, "to") : today;
   const fromDate = params.from
     ? parseStrictUtcDate(params.from, "from")
     : params.to
@@ -88,8 +80,7 @@ export async function getUserActivity(params: {
     );
   }
 
-  const inclusiveDays =
-    Math.floor((toDate.getTime() - fromDate.getTime()) / 86_400_000) + 1;
+  const inclusiveDays = Math.floor((toDate.getTime() - fromDate.getTime()) / 86_400_000) + 1;
   if (inclusiveDays > MAX_ACTIVITY_RANGE_DAYS) {
     throw ApiError.badRequest(
       "DATE_RANGE_TOO_LARGE",
@@ -112,9 +103,7 @@ export async function getUserActivity(params: {
     .select("date publicCount privateCount")
     .sort({ date: 1 })
     .maxTimeMS(LIMITS.QUERY_MAX_TIME_MS)
-    .lean<
-      Array<{ date: string; publicCount?: number; privateCount?: number }>
-    >();
+    .lean<Array<{ date: string; publicCount?: number; privateCount?: number }>>();
 
   const items: Array<{ date: string; count: number }> = [];
   let totalCommits = 0;

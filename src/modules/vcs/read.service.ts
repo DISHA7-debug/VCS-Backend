@@ -196,9 +196,7 @@ export async function listRepoBranchCommits(params: {
 
   const hasMore = docs.length > limit;
   const pageDocs = hasMore ? docs.slice(0, limit) : docs;
-  const last = pageDocs[pageDocs.length - 1] as
-    | { committedAt?: Date; _id: unknown }
-    | undefined;
+  const last = pageDocs[pageDocs.length - 1] as { committedAt?: Date; _id: unknown } | undefined;
 
   return {
     branch: branch.name,
@@ -221,10 +219,7 @@ export async function listRepoBranchCommits(params: {
   };
 }
 
-export async function getRepoCommitDetail(params: {
-  repo: RepositoryDocument;
-  hash: string;
-}) {
+export async function getRepoCommitDetail(params: { repo: RepositoryDocument; hash: string }) {
   const repoId = extractObjectId(params.repo._id);
   const commit = await getCommitByHash(repoId, params.hash);
   if (!commit) {

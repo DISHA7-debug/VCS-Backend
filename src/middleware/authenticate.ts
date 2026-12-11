@@ -1,8 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import {
-  PersonalAccessTokenModel,
-  type PatScope,
-} from "../db/models/PersonalAccessToken";
+import { PersonalAccessTokenModel, type PatScope } from "../db/models/PersonalAccessToken";
 import { UserModel } from "../db/models/User";
 import { verifyAccessToken, hashOpaqueToken } from "../modules/auth/tokens";
 import { PAT_FORMAT_REGEX } from "../modules/tokens/tokens.service";
@@ -30,9 +27,7 @@ export function extractBearerToken(req: Request): string | null {
   return match?.[1] ? match[1].trim() : null;
 }
 
-export async function resolveActiveSessionUser(
-  token: string
-): Promise<AuthenticatedUser | null> {
+export async function resolveActiveSessionUser(token: string): Promise<AuthenticatedUser | null> {
   const payload = verifyAccessToken(token);
   if (!payload) return null;
 
@@ -106,16 +101,10 @@ export interface AuthenticateOptions {
   optional?: boolean;
 }
 
-export function authenticate(
-  options: AuthenticateOptions = {}
-): RequestHandler {
+export function authenticate(options: AuthenticateOptions = {}): RequestHandler {
   const { optional = false } = options;
 
-  return async (
-    req: Request,
-    _res: Response,
-    next: NextFunction
-  ): Promise<void> => {
+  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     const authHeader = req.get("authorization");
     if (!authHeader) {
       if (optional) {
@@ -147,10 +136,7 @@ export function authenticate(
   };
 }
 
-export function hasPatScope(
-  user: AuthenticatedUser | undefined,
-  requiredScope: PatScope
-): boolean {
+export function hasPatScope(user: AuthenticatedUser | undefined, requiredScope: PatScope): boolean {
   if (!user || user.authType !== "pat") {
     return true;
   }
@@ -161,10 +147,7 @@ export function hasPatScope(
   return scopes.includes(requiredScope);
 }
 
-export function assertPatScope(
-  user: AuthenticatedUser | undefined,
-  requiredScope: PatScope
-): void {
+export function assertPatScope(user: AuthenticatedUser | undefined, requiredScope: PatScope): void {
   if (user?.authType === "pat" && !hasPatScope(user, requiredScope)) {
     throw ApiError.forbidden(
       `Personal access token requires '${requiredScope}' scope`,

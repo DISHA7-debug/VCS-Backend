@@ -2,11 +2,7 @@ import { Router } from "express";
 import { authenticate } from "../../middleware/authenticate";
 import { validate } from "../../middleware/validate";
 import { asyncHandler } from "../../utils/asyncHandler";
-import {
-  listUserReposSchema,
-  userActivitySchema,
-  usernameParamsSchema,
-} from "./users.schemas";
+import { listUserReposSchema, userActivitySchema, usernameParamsSchema } from "./users.schemas";
 import {
   getUserActivityController,
   getUserByUsernameController,

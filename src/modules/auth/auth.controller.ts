@@ -13,15 +13,8 @@ import {
   revokeUserSession,
   verifyEmailToken,
 } from "./auth.service";
-import {
-  extractBearerToken,
-  resolveActiveSessionUser,
-} from "../../middleware/authenticate";
-import {
-  REFRESH_COOKIE_NAME,
-  clearRefreshCookie,
-  setRefreshCookie,
-} from "./tokens";
+import { extractBearerToken, resolveActiveSessionUser } from "../../middleware/authenticate";
+import { REFRESH_COOKIE_NAME, clearRefreshCookie, setRefreshCookie } from "./tokens";
 
 function getSessionMeta(req: Request) {
   return {
@@ -68,9 +61,7 @@ export async function refreshController(req: Request, res: Response): Promise<vo
       user: result.user,
     });
   } catch (err) {
-    if (
-      !(err instanceof ApiError && err.statusCode === 409 && err.code === "REFRESH_RACE")
-    ) {
+    if (!(err instanceof ApiError && err.statusCode === 409 && err.code === "REFRESH_RACE")) {
       clearRefreshCookie(res);
     }
     throw err;
@@ -88,9 +79,7 @@ export async function logoutController(req: Request, res: Response): Promise<voi
 export async function logoutAllController(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
   const bearerToken = extractBearerToken(req);
-  const bearerUser = bearerToken
-    ? await resolveActiveSessionUser(bearerToken)
-    : null;
+  const bearerUser = bearerToken ? await resolveActiveSessionUser(bearerToken) : null;
   const rawToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
 
   await logoutAllSessions({
@@ -123,37 +112,26 @@ export async function verifyEmailController(req: Request, res: Response): Promis
   res.status(200).json({ ok: true });
 }
 
-export async function resendVerificationController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function resendVerificationController(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
   await resendVerificationEmail({
     userId: req.user?.id,
     email: req.body?.email,
   });
   res.status(202).json({
-    message:
-      "If the account exists and is unverified, a verification email has been sent.",
+    message: "If the account exists and is unverified, a verification email has been sent.",
   });
 }
 
-export async function forgotPasswordController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function forgotPasswordController(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
   await requestPasswordReset(req.body.email, getSessionMeta(req));
   res.status(202).json({
-    message:
-      "If an account exists for that email, a password reset link has been sent.",
+    message: "If an account exists for that email, a password reset link has been sent.",
   });
 }
 
-export async function resetPasswordController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function resetPasswordController(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
   await resetPasswordWithToken(req.body, getSessionMeta(req));
   clearRefreshCookie(res);

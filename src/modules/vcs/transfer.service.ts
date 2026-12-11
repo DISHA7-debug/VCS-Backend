@@ -19,15 +19,9 @@ import {
 import { ApiError } from "../../utils/apiError";
 import { recordAuditLog } from "../audit/audit.service";
 import type { SessionMeta } from "../auth/auth.service";
-import {
-  assertUserMayPublishPublicRepo,
-  extractObjectId,
-} from "../repos/repos.service";
+import { assertUserMayPublishPublicRepo, extractObjectId } from "../repos/repos.service";
 import { recordDailyPushActivity } from "../users/activity.service";
-import {
-  releaseRepoStorageBytes,
-  reserveStorageQuotaAtomic,
-} from "../storage/quota.service";
+import { releaseRepoStorageBytes, reserveStorageQuotaAtomic } from "../storage/quota.service";
 import { findRepoBranch, updateBranchHeadOptimistic, validateBranchName } from "./branch.service";
 import {
   findKnownCommitHashes,
@@ -251,9 +245,7 @@ async function assertCommitGraphAndFastForward(params: {
   }
 
   if (externalParentHashes.size > 0) {
-    const knownExternal = await findKnownCommitHashes(params.repoId, [
-      ...externalParentHashes,
-    ]);
+    const knownExternal = await findKnownCommitHashes(params.repoId, [...externalParentHashes]);
     for (const parentHash of externalParentHashes) {
       if (!knownExternal.has(parentHash)) {
         throw ApiError.badRequest(
@@ -317,9 +309,7 @@ async function deleteUnrecordedSessionBlobs(
   storage: StorageProvider,
   preservedHashes?: ReadonlySet<string>
 ): Promise<number> {
-  const candidates = [...new Set(blobs.map((b) => b.hash))].filter(
-    (h) => !preservedHashes?.has(h)
-  );
+  const candidates = [...new Set(blobs.map((b) => b.hash))].filter((h) => !preservedHashes?.has(h));
   if (candidates.length === 0) return 0;
 
   const now = new Date();
@@ -431,11 +421,7 @@ export async function sweepExpiredPushSessions(
     if (!claimed) continue;
     releasedSessions++;
     const repoId = String(claimed.repo);
-    await releaseRepoStorageBytes(
-      repoId,
-      String(claimed.repoOwner),
-      claimed.reservedBytes
-    );
+    await releaseRepoStorageBytes(repoId, String(claimed.repoOwner), claimed.reservedBytes);
     deletedObjects += await deleteUnrecordedSessionBlobs(
       repoId,
       claimed.unrecordedBlobs ?? [],
@@ -462,9 +448,7 @@ export async function purgeOrphanRepositoryObjects(
 
   const now = new Date();
   const [recorded, activeSessions] = await Promise.all([
-    RepoBlobModel.find({ repo: repoId })
-      .select("hash")
-      .lean<Array<{ hash: string }>>(),
+    RepoBlobModel.find({ repo: repoId }).select("hash").lean<Array<{ hash: string }>>(),
     PushSessionModel.find({
       repo: repoId,
       status: { $in: ["pending", "finalizing"] },
@@ -506,10 +490,7 @@ async function releaseStalePendingSessions(
   const now = new Date();
   const staleSessions = await PushSessionModel.find({
     status: "pending",
-    $or: [
-      { expiresAt: { $lte: now } },
-      { repo: repoId, actor: actorId, branch: branchName },
-    ],
+    $or: [{ expiresAt: { $lte: now } }, { repo: repoId, actor: actorId, branch: branchName }],
   })
     .select("_id repo repoOwner branch actor reservedBytes expiresAt unrecordedBlobs")
     .lean<
@@ -619,13 +600,7 @@ export async function initPush(params: {
   const unrecordedHashSet = new Set(unrecordedManifestBlobs.map((b) => b.hash));
 
   // Reclaim expired sessions & superseded same-branch session before checking pending cap and S3 state
-  await releaseStalePendingSessions(
-    repoId,
-    params.actorId,
-    branchName,
-    storage,
-    unrecordedHashSet
-  );
+  await releaseStalePendingSessions(repoId, params.actorId, branchName, storage, unrecordedHashSet);
 
   // Enforce per-user cap on active unexpired pending push sessions
   const activePendingCount = await PushSessionModel.countDocuments({
@@ -660,14 +635,10 @@ export async function initPush(params: {
     head.checksumSha256 === sha256HexToBase64(hash);
 
   const missingEntries = headChecks.filter(
-    ({ blob, existingHead }) =>
-      !expectedChecksumMatches(blob.hash, blob.size, existingHead)
+    ({ blob, existingHead }) => !expectedChecksumMatches(blob.hash, blob.size, existingHead)
   );
 
-  const reservedBytes = unrecordedManifestBlobs.reduce(
-    (sum, b) => sum + b.sizeBytes,
-    0
-  );
+  const reservedBytes = unrecordedManifestBlobs.reduce((sum, b) => sum + b.sizeBytes, 0);
   await reserveStorageQuotaAtomic({
     repoId,
     userId: repoOwnerId,
@@ -756,9 +727,7 @@ function assertSessionManifestMatches(params: {
     );
   }
 
-  const submittedCommitHashes = [
-    ...new Set(params.verifiedCommits.map((c) => c.hash)),
-  ].sort();
+  const submittedCommitHashes = [...new Set(params.verifiedCommits.map((c) => c.hash))].sort();
   const sessionCommitHashes = [...(params.session.commitHashes ?? [])].sort();
   if (
     submittedCommitHashes.length !== sessionCommitHashes.length ||
@@ -770,9 +739,7 @@ function assertSessionManifestMatches(params: {
     );
   }
 
-  const submittedBlobs = [...params.declaredMap.entries()].sort(([a], [b]) =>
-    a.localeCompare(b)
-  );
+  const submittedBlobs = [...params.declaredMap.entries()].sort(([a], [b]) => a.localeCompare(b));
   const sessionBlobs = [...(params.session.manifestBlobs ?? [])].sort((a, b) =>
     a.hash.localeCompare(b.hash)
   );
@@ -780,8 +747,7 @@ function assertSessionManifestMatches(params: {
   if (
     submittedBlobs.length !== sessionBlobs.length ||
     submittedBlobs.some(
-      ([hash, size], i) =>
-        hash !== sessionBlobs[i]!.hash || size !== sessionBlobs[i]!.sizeBytes
+      ([hash, size], i) => hash !== sessionBlobs[i]!.hash || size !== sessionBlobs[i]!.sizeBytes
     )
   ) {
     throw ApiError.badRequest(
@@ -831,11 +797,7 @@ export async function finalizePush(params: {
     expiresAt: Date;
   } | null>();
 
-  if (
-    !session ||
-    String(session.repo) !== repoId ||
-    String(session.actor) !== params.actorId
-  ) {
+  if (!session || String(session.repo) !== repoId || String(session.actor) !== params.actorId) {
     throw ApiError.notFound("Push session not found", "PUSH_SESSION_NOT_FOUND");
   }
 
@@ -876,10 +838,7 @@ export async function finalizePush(params: {
 
   if (session.expiresAt <= new Date()) {
     await releasePendingSessionDoc(session, storage);
-    throw ApiError.conflict(
-      "Push session expired; run push/init again",
-      "PUSH_SESSION_EXPIRED"
-    );
+    throw ApiError.conflict("Push session expired; run push/init again", "PUSH_SESSION_EXPIRED");
   }
 
   const claimed = await PushSessionModel.findOneAndUpdate(
@@ -1137,9 +1096,7 @@ function sortCommitsTopologically(
 ): PullCommitDto[] {
   const ordered: PullCommitDto[] = [];
   const state = new Map<string, "visiting" | "visited">();
-  const stack: Array<{ hash: string; expanded: boolean }> = [
-    { hash: targetHead, expanded: false },
-  ];
+  const stack: Array<{ hash: string; expanded: boolean }> = [{ hash: targetHead, expanded: false }];
 
   while (stack.length > 0) {
     const frame = stack.pop()!;
@@ -1198,8 +1155,7 @@ export async function planPull(params: {
     throw ApiError.notFound(`Branch '${branchName}' not found`, "BRANCH_NOT_FOUND");
   }
 
-  const normalizedHave =
-    params.have && params.have !== "null" ? params.have : null;
+  const normalizedHave = params.have && params.have !== "null" ? params.have : null;
 
   if (normalizedHave === branch.head) {
     return {
@@ -1233,11 +1189,7 @@ export async function planPull(params: {
   }
 
   const haveAncestors = collectReachableAncestors(normalizedHave, commitsByHash);
-  const orderedCommits = sortCommitsTopologically(
-    branch.head,
-    haveAncestors,
-    commitsByHash
-  );
+  const orderedCommits = sortCommitsTopologically(branch.head, haveAncestors, commitsByHash);
 
   const blobHashesSet = new Set<string>();
   for (const commit of orderedCommits) {
@@ -1284,10 +1236,7 @@ export async function getBlobDownloadUrls(params: {
   const blobMap = new Map(repoBlobs.map((b) => [b.hash, b.sizeBytes]));
   for (const hash of uniqueHashes) {
     if (!blobMap.has(hash)) {
-      throw ApiError.notFound(
-        `Blob ${hash} was not found in repository`,
-        "BLOB_NOT_FOUND"
-      );
+      throw ApiError.notFound(`Blob ${hash} was not found in repository`, "BLOB_NOT_FOUND");
     }
   }
 

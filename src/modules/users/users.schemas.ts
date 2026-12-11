@@ -6,11 +6,7 @@ import { emptyQuerySchema } from "../../schemas/common.schemas";
 export const usernameParamsSchema = {
   params: z
     .object({
-      username: z
-        .string()
-        .trim()
-        .toLowerCase()
-        .regex(USERNAME_REGEX, "Invalid username"),
+      username: z.string().trim().toLowerCase().regex(USERNAME_REGEX, "Invalid username"),
     })
     .strict(),
   query: emptyQuerySchema,
@@ -30,8 +26,14 @@ export const userActivitySchema = {
   params: usernameParamsSchema.params,
   query: z
     .object({
-      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "from must be YYYY-MM-DD").optional(),
-      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "to must be YYYY-MM-DD").optional(),
+      from: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, "from must be YYYY-MM-DD")
+        .optional(),
+      to: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, "to must be YYYY-MM-DD")
+        .optional(),
     })
     .strict(),
 };
@@ -43,14 +45,8 @@ export const updateMeSchema = {
         .string()
         .trim()
         .toLowerCase()
-        .regex(
-          USERNAME_REGEX,
-          "Username must be 3-39 lowercase letters, numbers, or hyphens"
-        )
-        .refine(
-          (value) => !isReservedUsername(value),
-          "This username is reserved"
-        )
+        .regex(USERNAME_REGEX, "Username must be 3-39 lowercase letters, numbers, or hyphens")
+        .refine((value) => !isReservedUsername(value), "This username is reserved")
         .optional(),
       bio: z.string().trim().max(300).optional(),
       avatarUrl: z
@@ -71,14 +67,10 @@ export const updateMeSchema = {
     .strict()
     .refine(
       (data) =>
-        data.username !== undefined ||
-        data.bio !== undefined ||
-        data.avatarUrl !== undefined,
+        data.username !== undefined || data.bio !== undefined || data.avatarUrl !== undefined,
       {
-        message:
-          "At least one updatable field (username, bio, or avatarUrl) is required",
+        message: "At least one updatable field (username, bio, or avatarUrl) is required",
       }
     ),
   query: emptyQuerySchema,
 };
-
