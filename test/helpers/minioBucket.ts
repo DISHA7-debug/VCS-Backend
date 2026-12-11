@@ -15,6 +15,15 @@ export interface IsolatedMinioConfig {
   secretAccessKey: string;
 }
 
+export function getTestMinioConfig(): IsolatedMinioConfig {
+  return {
+    endpoint: process.env.S3_ENDPOINT || "http://127.0.0.1:9000",
+    region: process.env.S3_REGION || "us-east-1",
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID || "minioadmin",
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "minioadmin",
+  };
+}
+
 export function buildIsolatedBucketName(suiteSlug: string): string {
   const safeSlug = suiteSlug.toLowerCase().replace(/[^a-z0-9-]/g, "-");
   return `reposphere-t-${safeSlug}-${crypto.randomUUID().slice(0, 8)}`;

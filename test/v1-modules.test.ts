@@ -6,12 +6,20 @@ import { UserModel } from "../src/db/models/User";
 import { RepositoryModel } from "../src/db/models/Repository";
 import { IssueModel } from "../src/db/models/Issue";
 import { AuditLogModel } from "../src/db/models/AuditLog";
+import {
+  buildIsolatedBucketName,
+  destroyTestBucket,
+  ensureTestBucket,
+  getTestMinioConfig,
+} from "./helpers/minioBucket";
 
 const TEST_MONGO_URI =
   process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const MINIO_BUCKET = buildIsolatedBucketName("v1-modules");
 
 describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression suite", () => {
   const app = createApp({ rateLimitEnabled: false });
+  const prevBucket = process.env.S3_BUCKET;
 
   let aliceToken = "";
   let bobToken = "";
@@ -21,6 +29,13 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
     process.env.REFRESH_TOKEN_PEPPER =
       process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    const cfg = getTestMinioConfig();
+    process.env.S3_ENDPOINT = cfg.endpoint;
+    process.env.S3_REGION = cfg.region;
+    process.env.S3_BUCKET = MINIO_BUCKET;
+    process.env.AWS_ACCESS_KEY_ID = cfg.accessKeyId;
+    process.env.AWS_SECRET_ACCESS_KEY = cfg.secretAccessKey;
+    await ensureTestBucket(MINIO_BUCKET, cfg);
     await mongoose.connect(`${TEST_MONGO_URI}_v1_modules`);
     await Promise.all([
       UserModel.syncIndexes(),
@@ -30,6 +45,9 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
   });
 
   afterAll(async () => {
+    await destroyTestBucket(MINIO_BUCKET, getTestMinioConfig());
+    if (prevBucket === undefined) delete process.env.S3_BUCKET;
+    else process.env.S3_BUCKET = prevBucket;
     await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
   });
