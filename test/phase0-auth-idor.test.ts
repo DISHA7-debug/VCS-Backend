@@ -1,21 +1,40 @@
 import { describe, it, beforeAll, afterAll, beforeEach } from "vitest";
 import assert from "node:assert/strict";
 import { startTestContext, type TestContext } from "./helpers/testServer";
+import {
+  buildIsolatedBucketName,
+  destroyTestBucket,
+  ensureTestBucket,
+  getTestMinioConfig,
+} from "./helpers/minioBucket";
 
 import { UserModel as User } from "../src/db/models/User";
 import { RepositoryModel as Repository } from "../src/db/models/Repository";
 import { IssueModel as Issue } from "../src/db/models/Issue";
 import { setMailSender } from "../src/services/mail/MailSender";
 
+const MINIO_BUCKET = buildIsolatedBucketName("p0-auth-idor");
+
 describe("Write auth guard, token-derived ownership, and IDOR matrix on /api/v1", () => {
   let ctx: TestContext;
+  const prevBucket = process.env.S3_BUCKET;
 
   beforeAll(async () => {
+    const cfg = getTestMinioConfig();
+    process.env.S3_ENDPOINT = cfg.endpoint;
+    process.env.S3_REGION = cfg.region;
+    process.env.S3_BUCKET = MINIO_BUCKET;
+    process.env.AWS_ACCESS_KEY_ID = cfg.accessKeyId;
+    process.env.AWS_SECRET_ACCESS_KEY = cfg.secretAccessKey;
+    await ensureTestBucket(MINIO_BUCKET, cfg);
     setMailSender({ async send() {} });
     ctx = await startTestContext("p0_3");
   });
 
   afterAll(async () => {
+    await destroyTestBucket(MINIO_BUCKET, getTestMinioConfig());
+    if (prevBucket === undefined) delete process.env.S3_BUCKET;
+    else process.env.S3_BUCKET = prevBucket;
     await ctx.cleanup();
   });
 

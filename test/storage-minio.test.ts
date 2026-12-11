@@ -1,20 +1,26 @@
 import crypto from "node:crypto";
-import { describe, it, expect, beforeAll } from "vitest";
-import {
-  CreateBucketCommand,
-  HeadBucketCommand,
-  S3Client,
-} from "@aws-sdk/client-s3";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   S3StorageProvider,
   buildBlobObjectKey,
 } from "../src/services/storage";
+import {
+  buildIsolatedBucketName,
+  destroyTestBucket,
+  ensureTestBucket,
+} from "./helpers/minioBucket";
 
 const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
 const MINIO_REGION = process.env.S3_REGION || "us-east-1";
-const MINIO_BUCKET = process.env.S3_BUCKET || "reposphere-local";
+const MINIO_BUCKET = buildIsolatedBucketName("storage-minio");
 const MINIO_ACCESS_KEY = process.env.AWS_ACCESS_KEY_ID || "minioadmin";
 const MINIO_SECRET_KEY = process.env.AWS_SECRET_ACCESS_KEY || "minioadmin";
+const MINIO_CONFIG = {
+  endpoint: MINIO_ENDPOINT,
+  region: MINIO_REGION,
+  accessKeyId: MINIO_ACCESS_KEY,
+  secretAccessKey: MINIO_SECRET_KEY,
+};
 
 describe("Task 1.10 (Integration): S3StorageProvider against MinIO", () => {
   const provider = new S3StorageProvider({
@@ -26,28 +32,11 @@ describe("Task 1.10 (Integration): S3StorageProvider against MinIO", () => {
   });
 
   beforeAll(async () => {
-    const adminClient = new S3Client({
-      region: MINIO_REGION,
-      endpoint: MINIO_ENDPOINT,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: MINIO_ACCESS_KEY,
-        secretAccessKey: MINIO_SECRET_KEY,
-      },
-    });
+    await ensureTestBucket(MINIO_BUCKET, MINIO_CONFIG);
+  });
 
-    try {
-      await adminClient.send(new HeadBucketCommand({ Bucket: MINIO_BUCKET }));
-    } catch {
-      try {
-        await adminClient.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
-      } catch (err: unknown) {
-        const code = (err as { Code?: string; name?: string })?.Code ?? (err as { name?: string })?.name;
-        if (code !== "BucketAlreadyOwnedByYou" && code !== "BucketAlreadyExists") {
-          throw err;
-        }
-      }
-    }
+  afterAll(async () => {
+    await destroyTestBucket(MINIO_BUCKET, MINIO_CONFIG);
   });
 
   it("uploads via presigned PUT, heads metadata, downloads via presigned GET, and deletes cleanly", async () => {

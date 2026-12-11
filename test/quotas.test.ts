@@ -9,14 +9,22 @@ import {
   releaseRepoStorageBytes,
   reserveStorageQuotaAtomic,
 } from "../src/modules/storage/quota.service";
+import {
+  buildIsolatedBucketName,
+  destroyTestBucket,
+  ensureTestBucket,
+  getTestMinioConfig,
+} from "./helpers/minioBucket";
 
 const TEST_MONGO_URI =
   process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const MINIO_BUCKET = buildIsolatedBucketName("quotas");
 
 describe("Phase 2A (d): Per-repo and per-user storage quotas", () => {
   const app = createApp({ rateLimitEnabled: false });
   const prevRepoQuota = process.env.REPO_QUOTA_BYTES;
   const prevUserQuota = process.env.USER_QUOTA_BYTES;
+  const prevBucket = process.env.S3_BUCKET;
 
   let userId = "";
   let token = "";
@@ -27,10 +35,21 @@ describe("Phase 2A (d): Per-repo and per-user storage quotas", () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
     process.env.REFRESH_TOKEN_PEPPER =
       process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    const cfg = getTestMinioConfig();
+    process.env.S3_ENDPOINT = cfg.endpoint;
+    process.env.S3_REGION = cfg.region;
+    process.env.S3_BUCKET = MINIO_BUCKET;
+    process.env.AWS_ACCESS_KEY_ID = cfg.accessKeyId;
+    process.env.AWS_SECRET_ACCESS_KEY = cfg.secretAccessKey;
+    await ensureTestBucket(MINIO_BUCKET, cfg);
     await mongoose.connect(`${TEST_MONGO_URI}_quotas`);
   });
 
   afterAll(async () => {
+    await destroyTestBucket(MINIO_BUCKET, getTestMinioConfig());
+    if (prevBucket === undefined) delete process.env.S3_BUCKET;
+    else process.env.S3_BUCKET = prevBucket;
+
     if (prevRepoQuota === undefined) delete process.env.REPO_QUOTA_BYTES;
     else process.env.REPO_QUOTA_BYTES = prevRepoQuota;
 

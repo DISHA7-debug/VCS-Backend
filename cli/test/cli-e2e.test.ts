@@ -1,8 +1,3 @@
-import {
-  CreateBucketCommand,
-  HeadBucketCommand,
-  S3Client,
-} from "@aws-sdk/client-s3";
 import type { AddressInfo } from "node:net";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -33,15 +28,26 @@ import {
   uploadBlobsInParallel,
 } from "../src/api-client";
 import { storeBlobBufferVerified } from "../src/repo-store";
+import {
+  buildIsolatedBucketName,
+  destroyTestBucket,
+  ensureTestBucket,
+} from "../../test/helpers/minioBucket";
 
 const TEST_MONGO_URI =
   process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
 const MINIO_REGION = process.env.S3_REGION || "us-east-1";
-const MINIO_BUCKET = process.env.S3_BUCKET || "reposphere-local";
+const MINIO_BUCKET = buildIsolatedBucketName("cli-e2e");
 const MINIO_ACCESS_KEY = process.env.AWS_ACCESS_KEY_ID || "minioadmin";
 const MINIO_SECRET_KEY = process.env.AWS_SECRET_ACCESS_KEY || "minioadmin";
+const MINIO_CONFIG = {
+  endpoint: MINIO_ENDPOINT,
+  region: MINIO_REGION,
+  accessKeyId: MINIO_ACCESS_KEY,
+  secretAccessKey: MINIO_SECRET_KEY,
+};
 
 const CLI_BIN = path.resolve(process.cwd(), "cli/dist/cli.js");
 
@@ -159,29 +165,7 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
     process.env.AWS_ACCESS_KEY_ID = MINIO_ACCESS_KEY;
     process.env.AWS_SECRET_ACCESS_KEY = MINIO_SECRET_KEY;
 
-    const adminClient = new S3Client({
-      region: MINIO_REGION,
-      endpoint: MINIO_ENDPOINT,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: MINIO_ACCESS_KEY,
-        secretAccessKey: MINIO_SECRET_KEY,
-      },
-    });
-    try {
-      await adminClient.send(new HeadBucketCommand({ Bucket: MINIO_BUCKET }));
-    } catch {
-      try {
-        await adminClient.send(new CreateBucketCommand({ Bucket: MINIO_BUCKET }));
-      } catch (err: unknown) {
-        const code =
-          (err as { Code?: string; name?: string })?.Code ??
-          (err as { name?: string })?.name;
-        if (code !== "BucketAlreadyOwnedByYou" && code !== "BucketAlreadyExists") {
-          throw err;
-        }
-      }
-    }
+    await ensureTestBucket(MINIO_BUCKET, MINIO_CONFIG);
 
     await mongoose.connect(`${TEST_MONGO_URI}_p2c_cli`);
     server = http.createServer(app);
@@ -193,9 +177,7 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
   });
 
   afterAll(async () => {
-    for (const repoId of createdRepoIds) {
-      await storage.deletePrefix(buildRepoObjectsPrefix(repoId)).catch(() => undefined);
-    }
+    await destroyTestBucket(MINIO_BUCKET, MINIO_CONFIG);
     await new Promise<void>((resolve) => server.close(() => resolve()));
     for (const d of tempRoots) {
       fs.rmSync(d, { recursive: true, force: true });
