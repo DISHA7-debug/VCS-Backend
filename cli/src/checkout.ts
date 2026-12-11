@@ -1,10 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import {
-  assertValidRepoPath,
-  detectTreeCollisions,
-  type TreeEntry,
-} from "@reposphere/core";
+import { assertValidRepoPath, detectTreeCollisions, type TreeEntry } from "@reposphere/core";
 import {
   atomicWriteFile,
   createIgnoreMatcher,

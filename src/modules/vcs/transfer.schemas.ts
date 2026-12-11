@@ -7,9 +7,7 @@ const sha256Schema = z
   .string()
   .regex(/^[a-f0-9]{64}$/, "Hash must be a 64-character lowercase SHA-256 hex string");
 
-const objectIdSchema = z
-  .string()
-  .regex(/^[a-f0-9]{24}$/i, "Invalid id");
+const objectIdSchema = z.string().regex(/^[a-f0-9]{24}$/i, "Invalid id");
 
 const branchNameSchema = z.string().trim().min(1).max(120);
 
@@ -57,14 +55,8 @@ export const pushInitSchema = {
       expectedOldHead: sha256Schema.nullable(),
       newHead: sha256Schema.optional(),
       commits: z.array(commitPayloadSchema).min(1).max(LIMITS.MAX_COMMITS_PER_PUSH),
-      blobs: z
-        .array(blobSizeEntrySchema)
-        .max(LIMITS.MAX_BLOBS_PER_PRESIGN_CALL)
-        .optional(),
-      blobHashes: z
-        .array(sha256Schema)
-        .max(LIMITS.MAX_BLOBS_PER_PRESIGN_CALL)
-        .optional(),
+      blobs: z.array(blobSizeEntrySchema).max(LIMITS.MAX_BLOBS_PER_PRESIGN_CALL).optional(),
+      blobHashes: z.array(sha256Schema).max(LIMITS.MAX_BLOBS_PER_PRESIGN_CALL).optional(),
     })
     .strict(),
 };
@@ -98,10 +90,7 @@ export const blobDownloadUrlsSchema = {
   query: emptyQuerySchema,
   body: z
     .object({
-      hashes: z
-        .array(sha256Schema)
-        .min(1)
-        .max(LIMITS.MAX_BLOBS_PER_PRESIGN_CALL),
+      hashes: z.array(sha256Schema).min(1).max(LIMITS.MAX_BLOBS_PER_PRESIGN_CALL),
     })
     .strict(),
 };

@@ -7,8 +7,7 @@ import { RefreshTokenModel } from "../src/db/models/RefreshToken";
 import { UserModel } from "../src/db/models/User";
 import { setMailSender } from "../src/services/mail/MailSender";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 const TEST_PASSWORD = "FakeTestPassword!2026";
 
@@ -116,13 +115,9 @@ describe("Refresh-token race tolerance window & reuse detection", () => {
       password: TEST_PASSWORD,
     });
     const t1 = extractCookieValue(regA.headers["set-cookie"], "rsp_refresh")!;
-    const r1 = await request(app)
-      .post("/api/v1/auth/refresh")
-      .set("Cookie", `rsp_refresh=${t1}`);
+    const r1 = await request(app).post("/api/v1/auth/refresh").set("Cookie", `rsp_refresh=${t1}`);
     const t2 = extractCookieValue(r1.headers["set-cookie"], "rsp_refresh")!;
-    const r2 = await request(app)
-      .post("/api/v1/auth/refresh")
-      .set("Cookie", `rsp_refresh=${t2}`);
+    const r2 = await request(app).post("/api/v1/auth/refresh").set("Cookie", `rsp_refresh=${t2}`);
     expect(r2.status).toBe(200);
     const t3 = extractCookieValue(r2.headers["set-cookie"], "rsp_refresh")!;
 
@@ -146,9 +141,7 @@ describe("Refresh-token race tolerance window & reuse detection", () => {
       password: TEST_PASSWORD,
     });
     const u1 = extractCookieValue(regB.headers["set-cookie"], "rsp_refresh")!;
-    const rotB = await request(app)
-      .post("/api/v1/auth/refresh")
-      .set("Cookie", `rsp_refresh=${u1}`);
+    const rotB = await request(app).post("/api/v1/auth/refresh").set("Cookie", `rsp_refresh=${u1}`);
     expect(rotB.status).toBe(200);
     const u2 = extractCookieValue(rotB.headers["set-cookie"], "rsp_refresh")!;
 

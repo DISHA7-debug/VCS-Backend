@@ -30,10 +30,7 @@ const DUMMY_ARGON2_HASH =
 
 export function validatePasswordStrength(password: string): void {
   if (password.length < 10) {
-    throw ApiError.badRequest(
-      "WEAK_PASSWORD",
-      "Password must be at least 10 characters long"
-    );
+    throw ApiError.badRequest("WEAK_PASSWORD", "Password must be at least 10 characters long");
   }
   if (COMMON_PASSWORDS.has(password.toLowerCase())) {
     throw ApiError.badRequest(

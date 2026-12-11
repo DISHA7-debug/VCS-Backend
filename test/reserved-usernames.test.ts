@@ -1,8 +1,4 @@
-import {
-  RESERVED_USERNAMES,
-  validateBranchNameCore,
-  validateUsername,
-} from "@reposphere/core";
+import { RESERVED_USERNAMES, validateBranchNameCore, validateUsername } from "@reposphere/core";
 import mongoose from "mongoose";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -14,17 +10,14 @@ import { UserModel } from "../src/db/models/User";
 import { validateBranchName } from "../src/modules/vcs/branch.service";
 import { setMailSender } from "../src/services/mail/MailSender";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 describe("Reserved usernames (case-insensitive) & slash-free branch names", () => {
   const app = createApp({ rateLimitEnabled: false });
 
   beforeAll(async () => {
-    process.env.JWT_ACCESS_SECRET =
-      process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     process.env.S3_BUCKET = process.env.S3_BUCKET || "reposphere-local";
     process.env.S3_REGION = process.env.S3_REGION || "us-east-1";
 
@@ -77,11 +70,13 @@ describe("Reserved usernames (case-insensitive) & slash-free branch names", () =
 
     // POST /api/v1/auth/register rejects mixed-case & lowercase reserved names
     for (const bad of ["login", "Admin", "SETTINGS", "Explore", "Assets", "healthz"]) {
-      const res = await request(app).post("/api/v1/auth/register").send({
-        username: bad,
-        email: `${bad.toLowerCase()}@example.com`,
-        password: "Strong!Password2026",
-      });
+      const res = await request(app)
+        .post("/api/v1/auth/register")
+        .send({
+          username: bad,
+          email: `${bad.toLowerCase()}@example.com`,
+          password: "Strong!Password2026",
+        });
       expect(res.status).toBe(400);
     }
 

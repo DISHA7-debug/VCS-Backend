@@ -5,19 +5,13 @@ import {
   revokePersonalAccessToken,
 } from "./tokens.service";
 
-export async function listPatsController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function listPatsController(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
   const tokens = await listUserPersonalAccessTokens(req.user!.id);
   res.status(200).json({ tokens });
 }
 
-export async function createPatController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function createPatController(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
   const result = await createPersonalAccessToken({
     userId: req.user!.id,
@@ -33,10 +27,7 @@ export async function createPatController(
   });
 }
 
-export async function revokePatController(
-  req: Request,
-  res: Response
-): Promise<void> {
+export async function revokePatController(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
   const { id } = res.locals.validated!.params as { id: string };
   await revokePersonalAccessToken({

@@ -10,8 +10,7 @@ import { UserModel } from "../src/db/models/User";
 import { authenticate, requireScopes } from "../src/middleware/authenticate";
 import { authorize } from "../src/middleware/authorize";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 describe("Task 2.6: Personal Access Tokens (rsp_, hash-only, scopes, JWT-only management, expiry/revoke)", () => {
   let ownerId = "";
@@ -31,19 +30,15 @@ describe("Task 2.6: Personal Access Tokens (rsp_, hash-only, scopes, JWT-only ma
         authorize("repo:push"),
         (_req, res) => res.status(200).json({ ok: true })
       );
-      a.get(
-        "/pat-test/user-read",
-        authenticate(),
-        requireScopes("user:read"),
-        (_req, res) => res.status(200).json({ ok: true })
+      a.get("/pat-test/user-read", authenticate(), requireScopes("user:read"), (_req, res) =>
+        res.status(200).json({ ok: true })
       );
     },
   });
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     await mongoose.connect(`${TEST_MONGO_URI}_pats`);
     await PersonalAccessTokenModel.syncIndexes();
   });
@@ -221,20 +216,12 @@ describe("Task 2.6: Personal Access Tokens (rsp_, hash-only, scopes, JWT-only ma
     ).toBe(403);
 
     expect(
-      (
-        await request(app)
-          .get("/api/v1/me")
-          .set("Authorization", `Bearer ${readPat}`)
-      ).status
+      (await request(app).get("/api/v1/me").set("Authorization", `Bearer ${readPat}`)).status
     ).toBe(403);
 
     // repo:write PAT CAN push, create repo, open issues, and updates lastUsedAt
     expect(
-      (
-        await request(app)
-          .post("/pat-test/push")
-          .set("Authorization", `Bearer ${writePat}`)
-      ).status
+      (await request(app).post("/pat-test/push").set("Authorization", `Bearer ${writePat}`)).status
     ).toBe(200);
     expect(
       (
@@ -247,11 +234,7 @@ describe("Task 2.6: Personal Access Tokens (rsp_, hash-only, scopes, JWT-only ma
 
     // user:read PAT CAN read /api/v1/me, CANNOT access private repo (404) or push (403)
     expect(
-      (
-        await request(app)
-          .get("/api/v1/me")
-          .set("Authorization", `Bearer ${userPat}`)
-      ).status
+      (await request(app).get("/api/v1/me").set("Authorization", `Bearer ${userPat}`)).status
     ).toBe(200);
     expect(
       (
@@ -261,11 +244,7 @@ describe("Task 2.6: Personal Access Tokens (rsp_, hash-only, scopes, JWT-only ma
       ).status
     ).toBe(404);
     expect(
-      (
-        await request(app)
-          .post("/pat-test/push")
-          .set("Authorization", `Bearer ${userPat}`)
-      ).status
+      (await request(app).post("/pat-test/push").set("Authorization", `Bearer ${userPat}`)).status
     ).toBe(403);
 
     // lastUsedAt recorded on write PAT

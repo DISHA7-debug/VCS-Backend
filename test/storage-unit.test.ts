@@ -133,9 +133,7 @@ describe("Task 1.10 (Unit): StorageProvider key builder, expiry caps, and S3Stor
     expect(signUrl.mock.calls[1]?.[1]).toBeInstanceOf(GetObjectCommand);
     expect(signUrl.mock.calls[1]?.[2]).toEqual({ expiresIn: 300 });
 
-    await expect(
-      provider.getPresignedPutUrl(key, { expiresInSeconds: 601 })
-    ).rejects.toThrow();
+    await expect(provider.getPresignedPutUrl(key, { expiresInSeconds: 601 })).rejects.toThrow();
 
     // presigned PUT with signed ContentLength and ChecksumSHA256
     const signedPutUrl = await provider.getPresignedPutUrl(key, {
@@ -151,9 +149,7 @@ describe("Task 1.10 (Unit): StorageProvider key builder, expiry caps, and S3Stor
       ChecksumSHA256: Buffer.from(VALID_HASH, "hex").toString("base64"),
     });
 
-    await expect(
-      provider.getPresignedPutUrl(key, { contentLength: -1 })
-    ).rejects.toThrow();
+    await expect(provider.getPresignedPutUrl(key, { contentLength: -1 })).rejects.toThrow();
   });
 
   it("validates repo object prefixes and paginates listKeys and batched deletePrefix", async () => {

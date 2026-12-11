@@ -14,25 +14,19 @@ describe("Task 1.3: Error envelope, X-Request-Id, and pino redaction", () => {
     expect(res1.status).toBe(200);
     expect(res1.headers["x-request-id"]).toMatch(/^[A-Za-z0-9._-]{1,64}$/);
 
-    const res2 = await request(app)
-      .get("/healthz")
-      .set("X-Request-Id", "req-trace-123");
+    const res2 = await request(app).get("/healthz").set("X-Request-Id", "req-trace-123");
     expect(res2.status).toBe(200);
     expect(res2.headers["x-request-id"]).toBe("req-trace-123");
 
     const resUnsafe = await request(app)
       .get("/healthz")
       .set("X-Request-Id", "bad/header value with spaces");
-    expect(resUnsafe.headers["x-request-id"]).toMatch(
-      /^[0-9a-f-]{36}$/
-    );
+    expect(resUnsafe.headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it("returns standard error envelope for 404 unknown routes", async () => {
     const app = createApp();
-    const res = await request(app)
-      .get("/nonexistent-endpoint")
-      .set("X-Request-Id", "req-404");
+    const res = await request(app).get("/nonexistent-endpoint").set("X-Request-Id", "req-404");
 
     expect(res.status).toBe(404);
     expect(res.body).toEqual({
@@ -48,7 +42,11 @@ describe("Task 1.3: Error envelope, X-Request-Id, and pino redaction", () => {
     const app = createApp({
       registerTestRoutes: (a) => {
         a.get("/test-api-err", (_req, _res, next) => {
-          next(ApiError.badRequest("BAD_INPUT", "Invalid query", [{ field: "q", message: "too short" }]));
+          next(
+            ApiError.badRequest("BAD_INPUT", "Invalid query", [
+              { field: "q", message: "too short" },
+            ])
+          );
         });
         a.get("/test-zod-err", (_req, _res, next) => {
           const parsed = z.object({ name: z.string().min(3) }).safeParse({ name: "a" });

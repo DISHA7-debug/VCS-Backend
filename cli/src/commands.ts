@@ -61,11 +61,7 @@ import {
   writeRepoConfig,
   writeStagingIndex,
 } from "./repo-store";
-import {
-  CliError,
-  type LocalCommit,
-  type RemoteSpec,
-} from "./types";
+import { CliError, type LocalCommit, type RemoteSpec } from "./types";
 
 function resolveRemoteFromArgs(
   repoRoot: string,
@@ -120,9 +116,7 @@ export async function cmdInit(opts: {
 }): Promise<void> {
   const targetDir = path.resolve(opts.directory || process.cwd());
   const creds = loadCredentials();
-  const remote = opts.remote
-    ? parseRemoteTarget(opts.remote, creds?.apiUrl)
-    : undefined;
+  const remote = opts.remote ? parseRemoteTarget(opts.remote, creds?.apiUrl) : undefined;
   const root = initRepositoryStorage({
     targetDir,
     defaultBranch: opts.branch || "main",
@@ -163,10 +157,7 @@ export async function cmdAdd(paths: string[]): Promise<void> {
     const relFromRoot = relFromRootRaw.split(path.sep).join("/");
 
     if (relFromRoot.startsWith("..") || path.isAbsolute(relFromRoot)) {
-      throw new CliError(
-        "OUTSIDE_REPOSITORY",
-        `Path is outside repository root: ${rawInput}`
-      );
+      throw new CliError("OUTSIDE_REPOSITORY", `Path is outside repository root: ${rawInput}`);
     }
 
     if (!fs.existsSync(resolvedTarget)) {
@@ -262,10 +253,7 @@ export async function cmdAdd(paths: string[]): Promise<void> {
   }
 
   if (Object.keys(index.entries).length > MAX_FILES_PER_COMMIT) {
-    throw new CliError(
-      "TREE_TOO_LARGE",
-      `Too many files in commit (max ${MAX_FILES_PER_COMMIT})`
-    );
+    throw new CliError("TREE_TOO_LARGE", `Too many files in commit (max ${MAX_FILES_PER_COMMIT})`);
   }
 
   writeStagingIndex(repoRoot, index);
@@ -283,15 +271,11 @@ export async function cmdStatus(): Promise<void> {
   const workingMap = new Map(workingFiles.map((f) => [f.relPath, f]));
 
   console.log(
-    head.type === "ref"
-      ? `On branch ${head.branch}`
-      : `HEAD detached at ${head.hash.slice(0, 12)}`
+    head.type === "ref" ? `On branch ${head.branch}` : `HEAD detached at ${head.hash.slice(0, 12)}`
   );
 
   const stagedLines: string[] = [];
-  for (const [p, entry] of Object.entries(index.entries).sort(([a], [b]) =>
-    a.localeCompare(b)
-  )) {
+  for (const [p, entry] of Object.entries(index.entries).sort(([a], [b]) => a.localeCompare(b))) {
     if (entry.deleted) {
       stagedLines.push(`  deleted:  ${p}`);
     } else if (headTree.has(p)) {
@@ -341,11 +325,7 @@ export async function cmdStatus(): Promise<void> {
     console.log("\nUntracked files:");
     for (const l of untrackedLines) console.log(l);
   }
-  if (
-    stagedLines.length === 0 &&
-    unstagedLines.length === 0 &&
-    untrackedLines.length === 0
-  ) {
+  if (stagedLines.length === 0 && unstagedLines.length === 0 && untrackedLines.length === 0) {
     console.log("nothing to commit, working tree clean");
   }
 }
@@ -445,7 +425,9 @@ export async function cmdCommit(opts: {
 
   // Clear staging index cleanly after every commit per specification
   clearStagingIndex(repoRoot);
-  console.log(`[${head.type === "ref" ? head.branch : "detached"} ${commitHash.slice(0, 12)}] ${message}`);
+  console.log(
+    `[${head.type === "ref" ? head.branch : "detached"} ${commitHash.slice(0, 12)}] ${message}`
+  );
 }
 
 export async function cmdLog(opts: { limit?: number }): Promise<void> {
@@ -470,10 +452,7 @@ export async function cmdLog(opts: { limit?: number }): Promise<void> {
   }
 }
 
-export async function cmdBranch(opts: {
-  name?: string;
-  deleteName?: string;
-}): Promise<void> {
+export async function cmdBranch(opts: { name?: string; deleteName?: string }): Promise<void> {
   const repoRoot = findRepoRoot();
 
   if (opts.deleteName) {
@@ -640,10 +619,7 @@ export async function cmdDiff(refA?: string, refB?: string): Promise<void> {
   }
 }
 
-export async function cmdPush(opts: {
-  branch?: string;
-  remote?: string;
-}): Promise<void> {
+export async function cmdPush(opts: { branch?: string; remote?: string }): Promise<void> {
   const repoRoot = findRepoRoot();
   const creds = loadCredentials();
   if (!creds) {
@@ -660,10 +636,7 @@ export async function cmdPush(opts: {
 
   const localHead = readBranchHead(repoRoot, branchName);
   if (!localHead) {
-    throw new CliError(
-      "EMPTY_BRANCH",
-      `Branch '${branchName}' has no local commits to push`
-    );
+    throw new CliError("EMPTY_BRANCH", `Branch '${branchName}' has no local commits to push`);
   }
 
   let expectedOldHead: string | null;
@@ -687,11 +660,7 @@ export async function cmdPush(opts: {
     return;
   }
 
-  const commitsToPush = collectLocalAncestorChain(
-    repoRoot,
-    localHead,
-    expectedOldHead
-  );
+  const commitsToPush = collectLocalAncestorChain(repoRoot, localHead, expectedOldHead);
   if (commitsToPush.length === 0) {
     console.log(`Branch '${branchName}' is already up to date`);
     return;
@@ -757,10 +726,7 @@ function isLocalCommitAncestor(
   return false;
 }
 
-export async function cmdPull(opts: {
-  branch?: string;
-  remote?: string;
-}): Promise<void> {
+export async function cmdPull(opts: { branch?: string; remote?: string }): Promise<void> {
   const repoRoot = findRepoRoot();
   const creds = loadCredentials();
   const remote = resolveRemoteFromArgs(repoRoot, opts.remote, creds?.apiUrl);
@@ -800,9 +766,7 @@ export async function cmdPull(opts: {
     }
   }
 
-  const missingHashes = plan.blobHashes.filter(
-    (h) => !fs.existsSync(blobObjectPath(repoRoot, h))
-  );
+  const missingHashes = plan.blobHashes.filter((h) => !fs.existsSync(blobObjectPath(repoRoot, h)));
   if (missingHashes.length > 0) {
     const urls = await apiGetBlobDownloadUrls({
       remote,

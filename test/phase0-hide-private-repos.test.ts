@@ -20,11 +20,7 @@ describe("Private repository visibility filtering on /api/v1 (optionalAuth + 404
   });
 
   beforeEach(async () => {
-    await Promise.all([
-      User.deleteMany({}),
-      Repository.deleteMany({}),
-      Issue.deleteMany({}),
-    ]);
+    await Promise.all([User.deleteMany({}), Repository.deleteMany({}), Issue.deleteMany({})]);
   });
 
   it("hides private repos from anonymous and non-owners (404) while allowing the owner", async () => {
@@ -141,10 +137,7 @@ describe("Private repository visibility filtering on /api/v1 (optionalAuth + 404
       author: aliceBody.user.id,
     });
 
-    assert.equal(
-      (await ctx.request("GET", "/api/v1/repos/alice/secret-repo/issues")).status,
-      404
-    );
+    assert.equal((await ctx.request("GET", "/api/v1/repos/alice/secret-repo/issues")).status, 404);
     assert.equal(
       (
         await ctx.request("GET", "/api/v1/repos/alice/secret-repo/issues/1", {
@@ -154,15 +147,10 @@ describe("Private repository visibility filtering on /api/v1 (optionalAuth + 404
       404
     );
 
-    const aliceIssue = await ctx.request(
-      "GET",
-      "/api/v1/repos/alice/secret-repo/issues/1",
-      { token: aliceBody.accessToken }
-    );
+    const aliceIssue = await ctx.request("GET", "/api/v1/repos/alice/secret-repo/issues/1", {
+      token: aliceBody.accessToken,
+    });
     assert.equal(aliceIssue.status, 200);
-    assert.equal(
-      (aliceIssue.body as { issue: { title: string } }).issue.title,
-      "Secret bug"
-    );
+    assert.equal((aliceIssue.body as { issue: { title: string } }).issue.title, "Secret bug");
   });
 });

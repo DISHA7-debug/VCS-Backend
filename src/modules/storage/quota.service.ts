@@ -67,8 +67,12 @@ export async function reserveStorageQuotaAtomic(params: {
 
   if (params.additionalBytes === 0) {
     const [repo, user] = await Promise.all([
-      RepositoryModel.findById(params.repoId).select("sizeBytes").lean<{ sizeBytes?: number } | null>(),
-      UserModel.findById(params.userId).select("counts.storageBytes").lean<{ counts?: { storageBytes?: number } } | null>(),
+      RepositoryModel.findById(params.repoId)
+        .select("sizeBytes")
+        .lean<{ sizeBytes?: number } | null>(),
+      UserModel.findById(params.userId)
+        .select("counts.storageBytes")
+        .lean<{ counts?: { storageBytes?: number } } | null>(),
     ]);
     return {
       repoSizeBytes: repo?.sizeBytes ?? 0,
@@ -148,10 +152,7 @@ export async function reserveStorageQuotaAtomic(params: {
   };
 }
 
-export async function releaseUserStorageBytes(
-  userId: string,
-  bytes: number
-): Promise<void> {
+export async function releaseUserStorageBytes(userId: string, bytes: number): Promise<void> {
   if (bytes <= 0) return;
   await UserModel.updateOne(
     { _id: userId },
@@ -159,10 +160,7 @@ export async function releaseUserStorageBytes(
       {
         $set: {
           "counts.storageBytes": {
-            $max: [
-              0,
-              { $subtract: [{ $ifNull: ["$counts.storageBytes", 0] }, bytes] },
-            ],
+            $max: [0, { $subtract: [{ $ifNull: ["$counts.storageBytes", 0] }, bytes] }],
           },
         },
       },

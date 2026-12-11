@@ -48,5 +48,4 @@ const auditLogSchema = new Schema<AuditLogDocument>(
 auditLogSchema.index({ actor: 1, at: -1 });
 auditLogSchema.index({ action: 1, at: -1 });
 
-export const AuditLogModel =
-  models.AuditLog || model<AuditLogDocument>("AuditLog", auditLogSchema);
+export const AuditLogModel = models.AuditLog || model<AuditLogDocument>("AuditLog", auditLogSchema);

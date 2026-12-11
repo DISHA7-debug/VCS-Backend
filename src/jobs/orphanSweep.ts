@@ -73,8 +73,9 @@ export async function runOrphanBlobSweep(
 
   const parsedEntries = objects
     .map((obj) => ({ obj, parsed: parseRepoKey(obj.key) }))
-    .filter((item): item is { obj: (typeof objects)[number]; parsed: { repoId: string; hash: string } } =>
-      item.parsed !== null
+    .filter(
+      (item): item is { obj: (typeof objects)[number]; parsed: { repoId: string; hash: string } } =>
+        item.parsed !== null
     );
 
   if (parsedEntries.length === 0) {
@@ -152,9 +153,7 @@ export async function runOrphanBlobSweep(
       continue;
     }
 
-    const ageMs = obj.lastModified
-      ? now.getTime() - obj.lastModified.getTime()
-      : 0;
+    const ageMs = obj.lastModified ? now.getTime() - obj.lastModified.getTime() : 0;
     if (ageMs < gracePeriodMs) {
       withinGraceCount++;
       continue;

@@ -1,9 +1,5 @@
 import { Router } from "express";
-import {
-  authenticate,
-  requireJwtOnly,
-  requireScopes,
-} from "../../middleware/authenticate";
+import { authenticate, requireJwtOnly, requireScopes } from "../../middleware/authenticate";
 import { validate } from "../../middleware/validate";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { emptyAuthSchema } from "../auth/auth.schemas";

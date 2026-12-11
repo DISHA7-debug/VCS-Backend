@@ -17,9 +17,7 @@ export const LOGGER_REDACT_PATHS = [
 ];
 
 export function createLogger(destination?: DestinationStream): Logger {
-  const level =
-    process.env.LOG_LEVEL ||
-    (process.env.NODE_ENV === "test" ? "silent" : "info");
+  const level = process.env.LOG_LEVEL || (process.env.NODE_ENV === "test" ? "silent" : "info");
 
   return pino(
     {

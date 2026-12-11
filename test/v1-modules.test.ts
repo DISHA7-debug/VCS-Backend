@@ -13,8 +13,7 @@ import {
   getTestMinioConfig,
 } from "./helpers/minioBucket";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 const MINIO_BUCKET = buildIsolatedBucketName("v1-modules");
 
 describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression suite", () => {
@@ -27,8 +26,7 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     const cfg = getTestMinioConfig();
     process.env.S3_ENDPOINT = cfg.endpoint;
     process.env.S3_REGION = cfg.region;
@@ -61,11 +59,13 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
     ]);
 
     const register = async (username: string) => {
-      const res = await request(app).post("/api/v1/auth/register").send({
-        username,
-        email: `${username}@example.com`,
-        password: "Strong!Password2026",
-      });
+      const res = await request(app)
+        .post("/api/v1/auth/register")
+        .send({
+          username,
+          email: `${username}@example.com`,
+          password: "Strong!Password2026",
+        });
       return res.body.accessToken as string;
     };
 
@@ -75,9 +75,7 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
   });
 
   it("supports GET|PATCH /api/v1/me and strips email/passwordHash from public user profiles", async () => {
-    const meRes = await request(app)
-      .get("/api/v1/me")
-      .set("Authorization", `Bearer ${aliceToken}`);
+    const meRes = await request(app).get("/api/v1/me").set("Authorization", `Bearer ${aliceToken}`);
     expect(meRes.status).toBe(200);
     expect(meRes.body.user.email).toBe("alice-v1@example.com");
     expect(meRes.body.user.passwordHash).toBeUndefined();
@@ -155,9 +153,7 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
       .send({ name: "secret-core", visibility: "private" });
     expect(aliceSecret.status).toBe(201);
 
-    expect(
-      (await request(app).get("/api/v1/repos/alice-v1/secret-core")).status
-    ).toBe(404);
+    expect((await request(app).get("/api/v1/repos/alice-v1/secret-core")).status).toBe(404);
     expect(
       (
         await request(app)
@@ -239,9 +235,7 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
     for (const res of created) {
       expect(res.status).toBe(201);
     }
-    const numbers = created
-      .map((r) => r.body.issue.number as number)
-      .sort((a, b) => a - b);
+    const numbers = created.map((r) => r.body.issue.number as number).sort((a, b) => a - b);
     expect(numbers).toEqual([1, 2, 3, 4, 5]);
 
     const repoAfterCreate = await request(app).get("/api/v1/repos/alice-v1/tracker");

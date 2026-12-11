@@ -47,9 +47,7 @@ export function hashBlob(content: Buffer | Uint8Array | string): string {
  * Sorts entries strictly by raw UTF-8 byte order (never locale or UTF-16 order)
  * so CLI and server always produce identical tree hashes across OS locales.
  */
-export function sortTreeEntries<T extends { path: string }>(
-  entries: readonly T[]
-): T[] {
+export function sortTreeEntries<T extends { path: string }>(entries: readonly T[]): T[] {
   return [...entries].sort((a, b) =>
     Buffer.compare(Buffer.from(a.path, "utf8"), Buffer.from(b.path, "utf8"))
   );
@@ -73,10 +71,7 @@ export function validateTreeEntries(entries: readonly TreeEntry[]): TreeEntry[] 
   for (const entry of entries) {
     const cleanPath = assertValidRepoPath(entry.path);
     if (seenPaths.has(cleanPath)) {
-      throw new CoreValidationError(
-        "DUPLICATE_PATH",
-        `Duplicate path in tree: '${cleanPath}'`
-      );
+      throw new CoreValidationError("DUPLICATE_PATH", `Duplicate path in tree: '${cleanPath}'`);
     }
     seenPaths.add(cleanPath);
 
@@ -89,15 +84,8 @@ export function validateTreeEntries(entries: readonly TreeEntry[]): TreeEntry[] 
       );
     }
 
-    if (
-      typeof entry.size !== "number" ||
-      !Number.isInteger(entry.size) ||
-      entry.size < 0
-    ) {
-      throw new CoreValidationError(
-        "INVALID_SIZE",
-        `Invalid size for '${cleanPath}'`
-      );
+    if (typeof entry.size !== "number" || !Number.isInteger(entry.size) || entry.size < 0) {
+      throw new CoreValidationError("INVALID_SIZE", `Invalid size for '${cleanPath}'`);
     }
 
     validated.push({
@@ -120,16 +108,9 @@ export function hashTree(entries: readonly TreeEntry[]): string {
   return hashBlob(formatTreePayload(entries));
 }
 
-function assertCleanAuthorField(
-  value: string,
-  maxLength: number,
-  label: string
-): string {
+function assertCleanAuthorField(value: string, maxLength: number, label: string): string {
   if (typeof value !== "string" || value.trim().length === 0) {
-    throw new CoreValidationError(
-      "INVALID_AUTHOR",
-      `${label} must be a non-empty string`
-    );
+    throw new CoreValidationError("INVALID_AUTHOR", `${label} must be a non-empty string`);
   }
   if (value.length > maxLength) {
     throw new CoreValidationError(
@@ -157,21 +138,14 @@ export function formatCommitPayload(input: CommitHashInput): string {
     .map((p) => `parent ${assertSha256Hex(p, "parent hash")}\n`)
     .join("");
 
-  if (
-    !Number.isInteger(input.timestampSeconds) ||
-    input.timestampSeconds < 0
-  ) {
+  if (!Number.isInteger(input.timestampSeconds) || input.timestampSeconds < 0) {
     throw new CoreValidationError(
       "INVALID_TIMESTAMP",
       "timestampSeconds must be a non-negative integer"
     );
   }
 
-  const authorName = assertCleanAuthorField(
-    input.authorName,
-    MAX_AUTHOR_NAME_LENGTH,
-    "authorName"
-  );
+  const authorName = assertCleanAuthorField(input.authorName, MAX_AUTHOR_NAME_LENGTH, "authorName");
   const authorEmail = assertCleanAuthorField(
     input.authorEmail,
     MAX_AUTHOR_EMAIL_LENGTH,

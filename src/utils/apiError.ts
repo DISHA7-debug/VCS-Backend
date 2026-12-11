@@ -8,12 +8,7 @@ export class ApiError extends Error {
   public readonly code: string;
   public readonly details?: ErrorDetail[];
 
-  constructor(
-    statusCode: number,
-    code: string,
-    message: string,
-    details?: ErrorDetail[]
-  ) {
+  constructor(statusCode: number, code: string, message: string, details?: ErrorDetail[]) {
     super(message);
     this.name = "ApiError";
     this.statusCode = statusCode;

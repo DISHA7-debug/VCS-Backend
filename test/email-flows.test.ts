@@ -1,12 +1,4 @@
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-  afterEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import request from "supertest";
 import mongoose from "mongoose";
 import { createApp } from "../src/app";
@@ -14,18 +6,11 @@ import { ActionTokenModel } from "../src/db/models/ActionToken";
 import { AuditLogModel } from "../src/db/models/AuditLog";
 import { RefreshTokenModel } from "../src/db/models/RefreshToken";
 import { UserModel } from "../src/db/models/User";
-import {
-  InMemoryMailSender,
-  setMailSender,
-} from "../src/services/mail/MailSender";
+import { InMemoryMailSender, setMailSender } from "../src/services/mail/MailSender";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
-function extractCookieValue(
-  setCookieHeader: string[] | undefined,
-  name: string
-): string | null {
+function extractCookieValue(setCookieHeader: string[] | undefined, name: string): string | null {
   const entry = setCookieHeader?.find((c) => c.startsWith(`${name}=`));
   if (!entry) return null;
   const part = entry.split(";")[0];
@@ -46,8 +31,7 @@ describe("Task 1.9: Email verification & password reset flows (hashed single-use
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     await mongoose.connect(`${TEST_MONGO_URI}_email_flows`);
   });
 
@@ -174,9 +158,7 @@ describe("Task 1.9: Email verification & password reset flows (hashed single-use
     const resetDoc = await ActionTokenModel.findOne({ type: "reset_password" });
     expect(resetDoc).toBeTruthy();
     expect(resetDoc?.tokenHash).not.toBe(resetToken);
-    expect(
-      resetDoc!.expiresAt.getTime() - Date.now()
-    ).toBeLessThanOrEqual(30 * 60 * 1000 + 5000);
+    expect(resetDoc!.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(30 * 60 * 1000 + 5000);
 
     // Weak password rejected before consuming token
     const weakReset = await request(app)

@@ -1,9 +1,6 @@
 import crypto from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  S3StorageProvider,
-  buildBlobObjectKey,
-} from "../src/services/storage";
+import { S3StorageProvider, buildBlobObjectKey } from "../src/services/storage";
 import {
   buildIsolatedBucketName,
   destroyTestBucket,
@@ -40,9 +37,7 @@ describe("Task 1.10 (Integration): S3StorageProvider against MinIO", () => {
   });
 
   it("uploads via presigned PUT, heads metadata, downloads via presigned GET, and deletes cleanly", async () => {
-    const payload = Buffer.from(
-      `RepoSphere MinIO integration payload ${crypto.randomUUID()}`
-    );
+    const payload = Buffer.from(`RepoSphere MinIO integration payload ${crypto.randomUUID()}`);
     const hash = crypto.createHash("sha256").update(payload).digest("hex");
     const repoId = "650000000000000000000099";
     const key = buildBlobObjectKey(repoId, hash);
@@ -90,10 +85,7 @@ describe("Task 1.10 (Integration): S3StorageProvider against MinIO", () => {
   it("enforces signed ContentLength and ChecksumSHA256 on presigned PUT against MinIO", async () => {
     const payload = Buffer.from("signed-put-integrity-payload-2026");
     const hash = crypto.createHash("sha256").update(payload).digest("hex");
-    const checksumBase64 = crypto
-      .createHash("sha256")
-      .update(payload)
-      .digest("base64");
+    const checksumBase64 = crypto.createHash("sha256").update(payload).digest("base64");
     const key = buildBlobObjectKey("6500000000000000000000ac", hash);
 
     const putUrl = await provider.getPresignedPutUrl(key, {
@@ -143,10 +135,7 @@ describe("Task 1.10 (Integration): S3StorageProvider against MinIO", () => {
   it("supports direct put, head with checksumSha256, listKeys, and batched deletePrefix", async () => {
     const payload = Buffer.from("direct-put-blob-bytes");
     const hash = crypto.createHash("sha256").update(payload).digest("hex");
-    const checksumBase64 = crypto
-      .createHash("sha256")
-      .update(payload)
-      .digest("base64");
+    const checksumBase64 = crypto.createHash("sha256").update(payload).digest("base64");
     const repoA = "6500000000000000000000ab";
     const repoB = "6500000000000000000000af";
     const keyA = buildBlobObjectKey(repoA, hash);

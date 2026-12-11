@@ -97,10 +97,7 @@ export function validateUsername(rawUsername: string): string {
     );
   }
   if (RESERVED_USERNAMES.has(normalized)) {
-    throw new CoreValidationError(
-      "RESERVED_USERNAME",
-      `Username '${normalized}' is reserved`
-    );
+    throw new CoreValidationError("RESERVED_USERNAME", `Username '${normalized}' is reserved`);
   }
   return normalized;
 }

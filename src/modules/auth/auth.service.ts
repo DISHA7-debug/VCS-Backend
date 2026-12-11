@@ -184,9 +184,7 @@ export async function loginUser(
   rawRefreshToken: string;
 }> {
   const normalizedEmail = input.email.trim().toLowerCase();
-  const user = await UserModel.findOne({ email: normalizedEmail }).select(
-    "+passwordHash"
-  );
+  const user = await UserModel.findOne({ email: normalizedEmail }).select("+passwordHash");
 
   if (!user || !user.passwordHash) {
     await verifyDummyPassword(input.password);
@@ -254,10 +252,7 @@ async function revokeFamilyOnReuse(
     ip: meta.ip,
     userAgent: meta.userAgent,
   });
-  throw ApiError.unauthorized(
-    "Refresh token reuse detected",
-    "REFRESH_REUSE_DETECTED"
-  );
+  throw ApiError.unauthorized("Refresh token reuse detected", "REFRESH_REUSE_DETECTED");
 }
 
 async function handleAlreadyRotatedToken(
@@ -288,9 +283,7 @@ async function handleAlreadyRotatedToken(
   const elapsedMs = rotatedAt ? Date.now() - rotatedAt.getTime() : Number.POSITIVE_INFINITY;
 
   const replacementIsUnusedAndActive =
-    replacement !== null &&
-    replacement.revokedAt === null &&
-    replacement.replacedBy === null;
+    replacement !== null && replacement.revokedAt === null && replacement.replacedBy === null;
 
   if (elapsedMs <= windowMs && replacementIsUnusedAndActive) {
     throw ApiError.conflict(
@@ -317,15 +310,8 @@ export async function refreshSession(
   const tokenHash = hashOpaqueToken(rawRefreshToken);
   const existing = await RefreshTokenModel.findOne({ tokenHash });
 
-  if (
-    !existing ||
-    existing.revokedAt !== null ||
-    existing.expiresAt.getTime() <= Date.now()
-  ) {
-    throw ApiError.unauthorized(
-      "Invalid or expired refresh token",
-      "INVALID_REFRESH_TOKEN"
-    );
+  if (!existing || existing.revokedAt !== null || existing.expiresAt.getTime() <= Date.now()) {
+    throw ApiError.unauthorized("Invalid or expired refresh token", "INVALID_REFRESH_TOKEN");
   }
 
   if (existing.replacedBy) {
@@ -531,10 +517,7 @@ async function issueSingleUseActionToken(
   return rawToken;
 }
 
-async function consumeActionToken(
-  rawToken: string,
-  type: "verify_email" | "reset_password"
-) {
+async function consumeActionToken(rawToken: string, type: "verify_email" | "reset_password") {
   const tokenHash = hashOpaqueToken(rawToken);
   const now = new Date();
   const claimed = await ActionTokenModel.findOneAndUpdate(
@@ -577,10 +560,7 @@ export async function sendVerificationEmailForUser(params: {
   });
 }
 
-export async function verifyEmailToken(
-  rawToken: string,
-  meta: SessionMeta = {}
-): Promise<void> {
+export async function verifyEmailToken(rawToken: string, meta: SessionMeta = {}): Promise<void> {
   const claimed = await consumeActionToken(rawToken, "verify_email");
   await UserModel.findByIdAndUpdate(claimed.user, {
     $set: { emailVerified: true },
@@ -616,10 +596,7 @@ export async function resendVerificationEmail(params: {
   });
 }
 
-export async function requestPasswordReset(
-  email: string,
-  meta: SessionMeta = {}
-): Promise<void> {
+export async function requestPasswordReset(email: string, meta: SessionMeta = {}): Promise<void> {
   const normalizedEmail = email.trim().toLowerCase();
   const user = await UserModel.findOne({ email: normalizedEmail });
   if (!user) {

@@ -22,8 +22,7 @@ import {
   ensureTestBucket,
 } from "./helpers/minioBucket";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
 const MINIO_REGION = process.env.S3_REGION || "us-east-1";
@@ -45,8 +44,7 @@ function makeCommit(params: {
 }) {
   const blobs = new Map<string, Buffer>();
   const tree: TreeEntry[] = params.files.map((f) => {
-    const buf =
-      typeof f.content === "string" ? Buffer.from(f.content, "utf8") : f.content;
+    const buf = typeof f.content === "string" ? Buffer.from(f.content, "utf8") : f.content;
     const hash = hashBlob(buf);
     blobs.set(hash, buf);
     return {
@@ -166,8 +164,7 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     process.env.S3_ENDPOINT = MINIO_ENDPOINT;
     process.env.S3_BUCKET = MINIO_BUCKET;
     process.env.S3_REGION = MINIO_REGION;
@@ -295,9 +292,7 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
     expect(brRes.body.items[0].head).toBe(c3.payload.hash);
 
     // 2. Cursor-paginated commits (limit=2 -> 2 commits + nextCursor -> 1 commit)
-    const page1 = await request(app).get(
-      "/api/v1/repos/alice/web-app/commits?branch=main&limit=2"
-    );
+    const page1 = await request(app).get("/api/v1/repos/alice/web-app/commits?branch=main&limit=2");
     expect(page1.status).toBe(200);
     expect(page1.body.items.map((c: { hash: string }) => c.hash)).toEqual([
       c3.payload.hash,
@@ -309,15 +304,11 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
       `/api/v1/repos/alice/web-app/commits?branch=main&limit=2&cursor=${encodeURIComponent(page1.body.nextCursor)}`
     );
     expect(page2.status).toBe(200);
-    expect(page2.body.items.map((c: { hash: string }) => c.hash)).toEqual([
-      c1.payload.hash,
-    ]);
+    expect(page2.body.items.map((c: { hash: string }) => c.hash)).toEqual([c1.payload.hash]);
     expect(page2.body.nextCursor).toBeNull();
 
     // 3. Commit detail
-    const detail = await request(app).get(
-      `/api/v1/repos/alice/web-app/commits/${c1.payload.hash}`
-    );
+    const detail = await request(app).get(`/api/v1/repos/alice/web-app/commits/${c1.payload.hash}`);
     expect(detail.status).toBe(200);
     expect(detail.body.commit.message).toBe("Commit 1");
     expect(detail.body.commit.tree.length).toBe(4);
@@ -360,9 +351,7 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
     expect(rawHtmlBlob.text).toBe("<script>alert(1)</script>");
 
     // 6. Binary blob -> never inlined; presigned URL + attachment + nosniff
-    const binBlob = await request(app).get(
-      "/api/v1/repos/alice/web-app/blob/main/assets/logo.bin"
-    );
+    const binBlob = await request(app).get("/api/v1/repos/alice/web-app/blob/main/assets/logo.bin");
     expect(binBlob.status).toBe(200);
     expect(binBlob.headers["x-content-type-options"]).toBe("nosniff");
     expect(binBlob.headers["content-disposition"]).toContain("attachment");
@@ -376,9 +365,7 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
     );
 
     // 7. Oversize > 1 MB text blob -> presigned URL, not inlined
-    const bigBlob = await request(app).get(
-      "/api/v1/repos/alice/web-app/blob/main/src/big.txt"
-    );
+    const bigBlob = await request(app).get("/api/v1/repos/alice/web-app/blob/main/src/big.txt");
     expect(bigBlob.status).toBe(200);
     expect(bigBlob.headers["content-disposition"]).toContain("attachment");
     expect(bigBlob.body.mode).toBe("presigned");
@@ -400,13 +387,9 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
       "src/big.txt",
       "src/new.ts",
     ]);
-    expect(cmpRes.body.removed.map((r: { path: string }) => r.path)).toEqual([
-      "remove-me.txt",
-    ]);
+    expect(cmpRes.body.removed.map((r: { path: string }) => r.path)).toEqual(["remove-me.txt"]);
 
-    const readmeMod = cmpRes.body.modified.find(
-      (m: { path: string }) => m.path === "README.md"
-    );
+    const readmeMod = cmpRes.body.modified.find((m: { path: string }) => m.path === "README.md");
     expect(readmeMod.binary).toBe(false);
     expect(readmeMod.additions).toBe(2);
     expect(readmeMod.deletions).toBe(1);
@@ -418,9 +401,7 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
       ])
     );
 
-    const binMod = cmpRes.body.modified.find(
-      (m: { path: string }) => m.path === "assets/logo.bin"
-    );
+    const binMod = cmpRes.body.modified.find((m: { path: string }) => m.path === "assets/logo.bin");
     expect(binMod.binary).toBe(true);
     expect(binMod.lines).toEqual([]);
     expect(buildBlobObjectKey(publicRepoId, c1.payload.hash)).toContain(publicRepoId);
@@ -462,9 +443,9 @@ describe("Phase 2D (a): Read APIs (branches, commits, tree, blob inline/presign,
       `/api/v1/repos/alice/secret-app/compare/${c1.payload.hash}...main`,
     ]) {
       expect((await request(app).get(url)).status).toBe(404);
-      expect(
-        (await request(app).get(url).set("Authorization", `Bearer ${bobToken}`)).status
-      ).toBe(404);
+      expect((await request(app).get(url).set("Authorization", `Bearer ${bobToken}`)).status).toBe(
+        404
+      );
     }
 
     // Hostile paths on public repo (setup a commit on web-app first)

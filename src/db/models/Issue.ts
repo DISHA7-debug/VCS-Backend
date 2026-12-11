@@ -73,5 +73,4 @@ issueSchema.index({ repo: 1, number: 1 }, { unique: true });
 issueSchema.index({ repo: 1, state: 1, createdAt: -1, _id: -1 });
 
 export const IssueModel =
-  (models.Issue as Model<IssueDocument> | undefined) ||
-  model<IssueDocument>("Issue", issueSchema);
+  (models.Issue as Model<IssueDocument> | undefined) || model<IssueDocument>("Issue", issueSchema);

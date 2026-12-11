@@ -7,8 +7,7 @@ import { AuditLogModel } from "../src/db/models/AuditLog";
 import { RepositoryModel } from "../src/db/models/Repository";
 import { UserModel } from "../src/db/models/User";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 describe("Explore public repo search safety & verified-email enforcement", () => {
   const prevRequireVerified = process.env.REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS;

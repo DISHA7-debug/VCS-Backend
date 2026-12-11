@@ -1,11 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { PatScope } from "../db/models/PersonalAccessToken";
-import {
-  can,
-  type PolicyIssue,
-  type PolicyRepo,
-  type RepoAction,
-} from "../policies/repoPolicy";
+import { can, type PolicyIssue, type PolicyRepo, type RepoAction } from "../policies/repoPolicy";
 import { ApiError } from "../utils/apiError";
 import { assertPatScope, type AuthenticatedUser } from "./authenticate";
 
@@ -39,10 +34,7 @@ export function assertRepoPermission(
   assertPatScope(user, requiredScopeForRepoAction(action));
 
   if (!can(user, action, repo, issue)) {
-    throw ApiError.forbidden(
-      "You do not have permission to perform this action",
-      "FORBIDDEN"
-    );
+    throw ApiError.forbidden("You do not have permission to perform this action", "FORBIDDEN");
   }
 }
 

@@ -45,9 +45,7 @@ export function toSafeIssueDto(
   }
 ): SafeIssueDto {
   const authorField =
-    typeof issue.author === "object" &&
-    issue.author !== null &&
-    "username" in issue.author
+    typeof issue.author === "object" && issue.author !== null && "username" in issue.author
       ? {
           id: String(issue.author._id),
           username: issue.author.username,
@@ -86,9 +84,7 @@ export async function listRepoIssues(params: {
     baseFilter.state = params.state;
   }
 
-  const filter = cursorFilter
-    ? { $and: [baseFilter, cursorFilter] }
-    : baseFilter;
+  const filter = cursorFilter ? { $and: [baseFilter, cursorFilter] } : baseFilter;
 
   const docs = await IssueModel.find(filter)
     .sort({ createdAt: -1, _id: -1 })
@@ -99,16 +95,12 @@ export async function listRepoIssues(params: {
 
   const hasMore = docs.length > limit;
   const pageDocs = hasMore ? docs.slice(0, limit) : docs;
-  const last = pageDocs[pageDocs.length - 1] as
-    | { createdAt?: Date; _id: unknown }
-    | undefined;
+  const last = pageDocs[pageDocs.length - 1] as { createdAt?: Date; _id: unknown } | undefined;
 
   return {
     items: pageDocs.map((doc) => toSafeIssueDto(doc as never)),
     nextCursor:
-      hasMore && last?.createdAt
-        ? encodeCursor(new Date(last.createdAt), String(last._id))
-        : null,
+      hasMore && last?.createdAt ? encodeCursor(new Date(last.createdAt), String(last._id)) : null,
   };
 }
 
@@ -202,9 +194,7 @@ export async function updateIssueByDoc(
 
   if (openCountDelta !== 0) {
     const filter =
-      openCountDelta < 0
-        ? { _id: issue.repo, openIssueCount: { $gt: 0 } }
-        : { _id: issue.repo };
+      openCountDelta < 0 ? { _id: issue.repo, openIssueCount: { $gt: 0 } } : { _id: issue.repo };
     await RepositoryModel.updateOne(filter, {
       $inc: { openIssueCount: openCountDelta },
     });

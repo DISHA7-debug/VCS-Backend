@@ -1,12 +1,4 @@
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-  afterEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import request from "supertest";
 import mongoose from "mongoose";
 import { createApp } from "../src/app";
@@ -15,13 +7,9 @@ import { AuditLogModel } from "../src/db/models/AuditLog";
 import { RefreshTokenModel } from "../src/db/models/RefreshToken";
 import { RepositoryModel } from "../src/db/models/Repository";
 import { UserModel } from "../src/db/models/User";
-import {
-  InMemoryMailSender,
-  setMailSender,
-} from "../src/services/mail/MailSender";
+import { InMemoryMailSender, setMailSender } from "../src/services/mail/MailSender";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 function extractTokenFromMailText(text: string): string {
   const match = /token=([a-f0-9]+)/i.exec(text);
@@ -38,8 +26,7 @@ describe("Phase 1B Follow-ups: anti-enumeration registration notice & unverified
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     await mongoose.connect(`${TEST_MONGO_URI}_p1b_followups`);
   });
 
@@ -87,9 +74,7 @@ describe("Phase 1B Follow-ups: anti-enumeration registration notice & unverified
       password: "AnotherStrong!Password2026",
     });
     expect(dupEmail.status).toBe(202);
-    expect(dupEmail.body.message).toBe(
-      "Check your email for verification instructions."
-    );
+    expect(dupEmail.body.message).toBe("Check your email for verification instructions.");
     expect(dupEmail.headers["set-cookie"]).toBeUndefined();
     expect(dupEmail.body.accessToken).toBeUndefined();
     expect(mailTrap.sent).toHaveLength(1);

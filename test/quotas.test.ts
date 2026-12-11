@@ -16,8 +16,7 @@ import {
   getTestMinioConfig,
 } from "./helpers/minioBucket";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 const MINIO_BUCKET = buildIsolatedBucketName("quotas");
 
 describe("Phase 2A (d): Per-repo and per-user storage quotas", () => {
@@ -33,8 +32,7 @@ describe("Phase 2A (d): Per-repo and per-user storage quotas", () => {
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     const cfg = getTestMinioConfig();
     process.env.S3_ENDPOINT = cfg.endpoint;
     process.env.S3_REGION = cfg.region;
@@ -128,9 +126,7 @@ describe("Phase 2A (d): Per-repo and per-user storage quotas", () => {
     ]);
 
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    const rejected = results.filter(
-      (r) => r.status === "rejected"
-    ) as PromiseRejectedResult[];
+    const rejected = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
     expect(rejected).toHaveLength(1);
     expect(rejected[0]?.reason.code).toBe("REPO_QUOTA_EXCEEDED");
 
@@ -148,9 +144,7 @@ describe("Phase 2A (d): Per-repo and per-user storage quotas", () => {
       .set("Authorization", `Bearer ${token}`);
     expect(delRes.status).toBe(200);
 
-    const meRes = await request(app)
-      .get("/api/v1/me")
-      .set("Authorization", `Bearer ${token}`);
+    const meRes = await request(app).get("/api/v1/me").set("Authorization", `Bearer ${token}`);
     expect(meRes.body.user.counts.storageBytes).toBe(0);
   });
 });

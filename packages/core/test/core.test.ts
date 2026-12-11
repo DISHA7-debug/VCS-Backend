@@ -58,9 +58,7 @@ describe("@reposphere/core internal unit + hardened vector suite", () => {
 
   it("rejects symlinks, unsupported modes, hostile author fields, and oversized headers/messages", () => {
     const hash = "a".repeat(64);
-    const treeHash = hashTree([
-      { path: "README.md", blob: hash, size: 1, mode: "100644" },
-    ]);
+    const treeHash = hashTree([{ path: "README.md", blob: hash, size: 1, mode: "100644" }]);
 
     for (const badMode of vectors.hostile.invalidModes) {
       expect(() =>

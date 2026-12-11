@@ -11,18 +11,14 @@ import { PushSessionModel } from "../src/db/models/PushSession";
 import { RepoBlobModel } from "../src/db/models/RepoBlob";
 import { RepositoryModel } from "../src/db/models/Repository";
 import { UserModel } from "../src/db/models/User";
-import {
-  S3StorageProvider,
-  buildBlobObjectKey,
-} from "../src/services/storage";
+import { S3StorageProvider, buildBlobObjectKey } from "../src/services/storage";
 import {
   buildIsolatedBucketName,
   destroyTestBucket,
   ensureTestBucket,
 } from "./helpers/minioBucket";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
 const MINIO_REGION = process.env.S3_REGION || "us-east-1";
@@ -125,8 +121,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
     AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY,
     REPO_QUOTA_BYTES: process.env.REPO_QUOTA_BYTES,
     USER_QUOTA_BYTES: process.env.USER_QUOTA_BYTES,
-    REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS:
-      process.env.REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS,
+    REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS: process.env.REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS,
   };
 
   let ownerToken = "";
@@ -139,8 +134,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     process.env.S3_ENDPOINT = MINIO_ENDPOINT;
     process.env.S3_BUCKET = MINIO_BUCKET;
     process.env.S3_REGION = MINIO_REGION;
@@ -268,10 +262,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
 
     expect(finalizeRes.status).toBe(200);
     expect(finalizeRes.body.head).toBe(c2.payload.hash);
-    const expectedTotalBytes = [...allBlobs.values()].reduce(
-      (sum, b) => sum + b.byteLength,
-      0
-    );
+    const expectedTotalBytes = [...allBlobs.values()].reduce((sum, b) => sum + b.byteLength, 0);
     expect(finalizeRes.body.addedBytes).toBe(expectedTotalBytes);
 
     // Clone plan (have=null) returns commits topologically: parent c1 before child c2
@@ -333,9 +324,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
         commits: [c3.payload],
       });
     expect(init2.status).toBe(200);
-    expect(init2.body.missingBlobs.map((b: { hash: string }) => b.hash)).toEqual([
-      newBlobHash,
-    ]);
+    expect(init2.body.missingBlobs.map((b: { hash: string }) => b.hash)).toEqual([newBlobHash]);
 
     await uploadMissingBlobs(init2.body.missingBlobs, c3.blobs);
     const fin2 = await request(app)
@@ -352,9 +341,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
     expect(fin2.body.addedBytes).toBe(c3.blobs.get(newBlobHash)!.byteLength);
 
     const repoDoc = await RepositoryModel.findById(repoId).lean();
-    expect(repoDoc?.sizeBytes).toBe(
-      expectedTotalBytes + c3.blobs.get(newBlobHash)!.byteLength
-    );
+    expect(repoDoc?.sizeBytes).toBe(expectedTotalBytes + c3.blobs.get(newBlobHash)!.byteLength);
   });
 
   it("resolves concurrent push races on expectedOldHead with exactly one 200 and one 409 NON_FAST_FORWARD without quota leak", async () => {
@@ -661,9 +648,7 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
     expect(oversizeRes.status).toBe(400);
 
     // 4. Batch caps: > 200 presign hashes (init & download-urls) and > 500 commits
-    const tooManyHashes = Array.from({ length: 201 }, (_, i) =>
-      i.toString(16).padStart(64, "0")
-    );
+    const tooManyHashes = Array.from({ length: 201 }, (_, i) => i.toString(16).padStart(64, "0"));
     const initCapRes = await request(app)
       .post("/api/v1/repos/alice/demo-repo/push/init")
       .set("Authorization", `Bearer ${ownerToken}`)

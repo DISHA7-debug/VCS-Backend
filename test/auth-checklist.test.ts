@@ -1,12 +1,4 @@
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-  vi,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import request from "supertest";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
@@ -16,13 +8,9 @@ import { RefreshTokenModel } from "../src/db/models/RefreshToken";
 import { AuditLogModel } from "../src/db/models/AuditLog";
 import * as passwordModule from "../src/modules/auth/password";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
-function extractCookieValue(
-  setCookieHeader: string[] | undefined,
-  name: string
-): string | null {
+function extractCookieValue(setCookieHeader: string[] | undefined, name: string): string | null {
   const entry = setCookieHeader?.find((c) => c.startsWith(`${name}=`));
   if (!entry) return null;
   const part = entry.split(";")[0];
@@ -34,8 +22,7 @@ describe("Task 1.6 (Part 2): Refresh reuse detection, logout-all, sessions, audi
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     await mongoose.connect(`${TEST_MONGO_URI}_auth_checklist`);
   });
 
@@ -232,9 +219,9 @@ describe("Task 1.6 (Part 2): Refresh reuse detection, logout-all, sessions, audi
     });
     const userId = regRes.body.user.id as string;
 
-    const headerB64 = Buffer.from(
-      JSON.stringify({ alg: "none", typ: "JWT" })
-    ).toString("base64url");
+    const headerB64 = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString(
+      "base64url"
+    );
     const payloadB64 = Buffer.from(
       JSON.stringify({
         sub: userId,
@@ -246,27 +233,19 @@ describe("Task 1.6 (Part 2): Refresh reuse detection, logout-all, sessions, audi
     ).toString("base64url");
     const algNoneToken = `${headerB64}.${payloadB64}.`;
 
-    const wrongSigToken = jwt.sign(
-      { ver: 0, role: "user" },
-      "wrong-secret-padding-32-characters",
-      {
-        algorithm: "HS256",
-        subject: userId,
-        issuer: "reposphere-api",
-        audience: "reposphere-web",
-      }
-    );
+    const wrongSigToken = jwt.sign({ ver: 0, role: "user" }, "wrong-secret-padding-32-characters", {
+      algorithm: "HS256",
+      subject: userId,
+      issuer: "reposphere-api",
+      audience: "reposphere-web",
+    });
 
-    const wrongIssToken = jwt.sign(
-      { ver: 0, role: "user" },
-      process.env.JWT_ACCESS_SECRET!,
-      {
-        algorithm: "HS256",
-        subject: userId,
-        issuer: "other-issuer",
-        audience: "reposphere-web",
-      }
-    );
+    const wrongIssToken = jwt.sign({ ver: 0, role: "user" }, process.env.JWT_ACCESS_SECRET!, {
+      algorithm: "HS256",
+      subject: userId,
+      issuer: "other-issuer",
+      audience: "reposphere-web",
+    });
 
     for (const bad of [algNoneToken, wrongSigToken, wrongIssToken]) {
       const res = await request(app)
@@ -280,10 +259,12 @@ describe("Task 1.6 (Part 2): Refresh reuse detection, logout-all, sessions, audi
     const limitedApp = createApp({ rateLimitEnabled: true });
 
     for (let i = 0; i < 10; i++) {
-      const res = await request(limitedApp).post("/api/v1/auth/login").send({
-        email: `user${i}@example.com`,
-        password: "Wrong!Password2026",
-      });
+      const res = await request(limitedApp)
+        .post("/api/v1/auth/login")
+        .send({
+          email: `user${i}@example.com`,
+          password: "Wrong!Password2026",
+        });
       expect(res.status).toBe(401);
     }
 

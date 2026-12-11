@@ -13,18 +13,14 @@ import { RepoBlobModel } from "../src/db/models/RepoBlob";
 import { RepositoryModel } from "../src/db/models/Repository";
 import { UserModel } from "../src/db/models/User";
 import { toUtcDateKey } from "../src/modules/users/activity.service";
-import {
-  S3StorageProvider,
-  buildRepoObjectsPrefix,
-} from "../src/services/storage";
+import { S3StorageProvider, buildRepoObjectsPrefix } from "../src/services/storage";
 import {
   buildIsolatedBucketName,
   destroyTestBucket,
   ensureTestBucket,
 } from "./helpers/minioBucket";
 
-const TEST_MONGO_URI =
-  process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || "mongodb://127.0.0.1:27017/reposphere_test";
 
 const MINIO_ENDPOINT = process.env.S3_ENDPOINT || "http://127.0.0.1:9000";
 const MINIO_REGION = process.env.S3_REGION || "us-east-1";
@@ -150,8 +146,7 @@ describe("Phase 2D (b): ActivityDaily tracking and privacy-aware activity heatma
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "x".repeat(32);
-    process.env.REFRESH_TOKEN_PEPPER =
-      process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
+    process.env.REFRESH_TOKEN_PEPPER = process.env.REFRESH_TOKEN_PEPPER || "y".repeat(32);
     process.env.S3_ENDPOINT = MINIO_ENDPOINT;
     process.env.S3_BUCKET = MINIO_BUCKET;
     process.env.S3_REGION = MINIO_REGION;

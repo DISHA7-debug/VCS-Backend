@@ -41,10 +41,7 @@ function makeAdminClient(config: IsolatedMinioConfig): S3Client {
   });
 }
 
-export async function ensureTestBucket(
-  bucket: string,
-  config: IsolatedMinioConfig
-): Promise<void> {
+export async function ensureTestBucket(bucket: string, config: IsolatedMinioConfig): Promise<void> {
   const client = makeAdminClient(config);
   try {
     await client.send(new HeadBucketCommand({ Bucket: bucket }));
@@ -53,8 +50,7 @@ export async function ensureTestBucket(
       await client.send(new CreateBucketCommand({ Bucket: bucket }));
     } catch (err: unknown) {
       const code =
-        (err as { Code?: string; name?: string })?.Code ??
-        (err as { name?: string })?.name;
+        (err as { Code?: string; name?: string })?.Code ?? (err as { name?: string })?.name;
       if (code !== "BucketAlreadyOwnedByYou" && code !== "BucketAlreadyExists") {
         throw err;
       }

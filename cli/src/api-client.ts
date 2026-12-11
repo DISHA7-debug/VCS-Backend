@@ -29,8 +29,7 @@ export async function withRetryBackoff<T>(
       return await fn();
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode;
-      const isRetryableHttp =
-        status === undefined || status === 429 || status >= 500;
+      const isRetryableHttp = status === undefined || status === 429 || status >= 500;
       if (!isRetryableHttp || attempt >= maxRetries) {
         throw err;
       }
@@ -107,9 +106,7 @@ async function requestJson<T>(params: {
     }
 
     if (!res.ok) {
-      const errObj = parsed.error as
-        | { code?: string; message?: string }
-        | undefined;
+      const errObj = parsed.error as { code?: string; message?: string } | undefined;
       throw new HttpRequestError(
         res.status,
         errObj?.code || `HTTP_${res.status}`,

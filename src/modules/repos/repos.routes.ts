@@ -51,16 +51,10 @@ import {
   readTreeController,
 } from "../vcs/read.controller";
 
-export function createReposRouter(
-  limiters: RateLimiters = createRateLimiters()
-): Router {
+export function createReposRouter(limiters: RateLimiters = createRateLimiters()): Router {
   const router = Router();
 
-  router.get(
-    "/",
-    validate(listPublicReposSchema),
-    asyncHandler(listPublicReposController)
-  );
+  router.get("/", validate(listPublicReposSchema), asyncHandler(listPublicReposController));
   router.post(
     "/",
     authenticate(),
