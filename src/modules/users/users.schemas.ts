@@ -57,13 +57,15 @@ export const updateMeSchema = {
         .string()
         .trim()
         .max(500)
-        .refine(
-          (val) =>
-            val === "" ||
-            val.startsWith("https://") ||
-            val.startsWith("http://"),
-          "Avatar URL must start with http:// or https://"
-        )
+        .refine((val) => {
+          if (val === "") return true;
+          try {
+            const parsed = new URL(val);
+            return parsed.protocol === "https:" && parsed.hostname.length > 0;
+          } catch {
+            return false;
+          }
+        }, "Avatar URL must be a valid https:// URL")
         .optional(),
     })
     .strict()
