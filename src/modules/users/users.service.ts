@@ -1,5 +1,6 @@
 import { CoreValidationError, validateUsername } from "@reposphere/core";
 import { LIMITS } from "../../config/constants";
+import { getUserQuotaBytes } from "../../config/env";
 import { UserModel, type UserDocument } from "../../db/models/User";
 import { hasPatScope, type AuthenticatedUser } from "../../middleware/authenticate";
 import { ApiError } from "../../utils/apiError";
@@ -9,12 +10,14 @@ import { listRepositories, type SafeRepoDto } from "../repos/repos.service";
 
 export interface SelfUserDto extends SafeUserDto {
   email: string;
+  storageQuotaBytes: number;
 }
 
 export function toSelfUserDto(user: UserDocument): SelfUserDto {
   return {
     ...toSafeUserDto(user),
     email: user.email,
+    storageQuotaBytes: getUserQuotaBytes(),
   };
 }
 

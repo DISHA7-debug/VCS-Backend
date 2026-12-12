@@ -633,4 +633,77 @@ describe("Phase 2C: Standalone bundled CLI security, local workflows, and full p
     expect(divergedPush.stderr).toContain("NON_FAST_FORWARD");
     expect(divergedPush.stderr.toLowerCase()).toContain("pull");
   });
+
+  it("executes the exact quickstart commands displayed on the Empty Repository page literally", async () => {
+    const reg = await request(app).post("/api/v1/auth/register").send({
+      username: "alice",
+      email: "alice-qs@example.com",
+      password: "Strong!Password2026",
+    });
+    const jwt = reg.body.accessToken as string;
+
+    const repoCreate = await request(app)
+      .post("/api/v1/repos")
+      .set("Authorization", `Bearer ${jwt}`)
+      .send({
+        name: "empty-quickstart",
+        description: "Verify empty repo UI instructions",
+        visibility: "public",
+      });
+    expect(repoCreate.status).toBe(201);
+    createdRepoIds.push(repoCreate.body.repository.id as string);
+
+    const patRes = await request(app)
+      .post("/api/v1/me/tokens")
+      .set("Authorization", `Bearer ${jwt}`)
+      .send({ name: "quickstart-cli", scopes: ["repo:write"] });
+    const pat = patRes.body.token as string;
+
+    const freshConfigDir = makeTempDir("rs-quickstart-cfg-");
+    const quickRepo = makeTempDir("rs-quickstart-repo-");
+    fs.writeFileSync(path.join(quickRepo, "README.md"), "# Empty Quickstart\n");
+
+    const loginRes = await execCli({
+      args: ["login", "--api", apiUrl, "--token-stdin"],
+      cwd: quickRepo,
+      configDir: freshConfigDir,
+      stdinText: `${pat}\n`,
+    });
+    expect(loginRes.status).toBe(0);
+
+    const initRes = await execCli({
+      args: ["init", "--remote", `${apiUrl}/alice/empty-quickstart`, "--branch", "main"],
+      cwd: quickRepo,
+      configDir: freshConfigDir,
+    });
+    expect(initRes.status).toBe(0);
+
+    const addRes = await execCli({
+      args: ["add", "."],
+      cwd: quickRepo,
+      configDir: freshConfigDir,
+    });
+    expect(addRes.status).toBe(0);
+
+    const commitRes = await execCli({
+      args: ["commit", "-m", "Initial commit"],
+      cwd: quickRepo,
+      configDir: freshConfigDir,
+    });
+    expect(commitRes.status).toBe(0);
+
+    const pushRes = await execCli({
+      args: ["push"],
+      cwd: quickRepo,
+      configDir: freshConfigDir,
+    });
+    expect(pushRes.status).toBe(0);
+
+    const commitsRes = await fetch(
+      `${apiUrl}/api/v1/repos/alice/empty-quickstart/commits?branch=main`
+    );
+    expect(commitsRes.status).toBe(200);
+    const commitsBody = (await commitsRes.json()) as { items: Array<{ message: string }> };
+    expect(commitsBody.items[0]?.message).toBe("Initial commit");
+  });
 });
