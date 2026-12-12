@@ -831,7 +831,7 @@ export async function finalizePush(params: {
 
   if (session.status === "released") {
     throw ApiError.conflict(
-      "Push session has been released; run push/init again",
+      "Push session was superseded by a newer push on this branch or expired; run push/init again",
       "PUSH_SESSION_EXPIRED"
     );
   }

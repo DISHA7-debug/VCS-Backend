@@ -146,7 +146,7 @@ sequenceDiagram
   API->>API: Enqueue notifications job
 ```
 
-Concurrency: the branch update is `findOneAndUpdate({repo, name, head: expectedOldHead}, {head: newHead})`. No match means another push won; return `409 NON_FAST_FORWARD` and the CLI asks the user to pull first. Commit inserts are idempotent (unique `{repo, hash}`), so retries are safe.
+Concurrency: the branch update is `findOneAndUpdate({repo, name, head: expectedOldHead}, {head: newHead})`. No match means another push won; return `409 NON_FAST_FORWARD` and the CLI asks the user to pull first. If the **same user** opens a newer `push/init` on the same repository and branch before an earlier pending push from another terminal finishes, the server releases the superseded pending session (preserving any quota-free retries only for blobs missing from the new push); finalizing the earlier `pushId` then returns `409 PUSH_SESSION_EXPIRED` (`"Push session was superseded by a newer push on this branch or expired; run push/init again"`). Commit inserts are idempotent (unique `{repo, hash}`), so retries are safe.
 
 Verification note: presigned PUT URLs sign `ContentLength` and `ChecksumSHA256` (`x-amz-checksum-sha256` base64); tested live against MinIO (`403 SignatureDoesNotMatch` on mismatched length, `400 XAmzContentChecksumMismatch` on tampered bytes) and standard on AWS S3. Regardless, `push/finalize` always verifies existence and exact byte length via `HEAD` before committing metadata.
 

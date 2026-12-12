@@ -79,6 +79,7 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
     expect(meRes.status).toBe(200);
     expect(meRes.body.user.email).toBe("alice-v1@example.com");
     expect(meRes.body.user.passwordHash).toBeUndefined();
+    expect(meRes.body.user.storageQuotaBytes).toBeGreaterThan(0);
 
     const patchMe = await request(app)
       .patch("/api/v1/me")
@@ -122,6 +123,7 @@ describe("Task 1.8: /api/v1 users, repos, issues modules & audit 3.2 regression 
     expect(publicRes.body.user.username).toBe("alice-v1");
     expect(publicRes.body.user.email).toBeUndefined();
     expect(publicRes.body.user.passwordHash).toBeUndefined();
+    expect(publicRes.body.user.storageQuotaBytes).toBeUndefined();
   });
 
   it("enforces per-owner unique repository names, visibility gating, cursor pagination, and RBAC settings/delete", async () => {

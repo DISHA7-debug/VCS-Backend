@@ -460,6 +460,111 @@ describe("Phase 2B: Push/Pull protocol, presigned transfer, CAS concurrency, and
     expect(ownerAfter?.counts?.storageBytes).toBe(expectedWinningBytes);
   });
 
+  it("handles same-actor concurrent pushes from two terminals by superseding the earlier pending session cleanly", async () => {
+    const baseCommit = makeCommit({
+      files: [{ path: "seed.txt", content: "seed" }],
+      parents: [],
+      message: "Seed",
+      timestampSeconds: 1700000100,
+    });
+    for (const h of baseCommit.blobs.keys()) uploadedKeys.push(buildBlobObjectKey(repoId, h));
+
+    const initSeed = await request(app)
+      .post("/api/v1/repos/alice/demo-repo/push/init")
+      .set("Authorization", `Bearer ${writePat}`)
+      .send({ branch: "main", expectedOldHead: null, commits: [baseCommit.payload] });
+    expect(initSeed.status).toBe(200);
+    await uploadMissingBlobs(initSeed.body.missingBlobs, baseCommit.blobs);
+    expect(
+      (
+        await request(app)
+          .post("/api/v1/repos/alice/demo-repo/push/finalize")
+          .set("Authorization", `Bearer ${writePat}`)
+          .send({
+            pushId: initSeed.body.pushId,
+            branch: "main",
+            expectedOldHead: null,
+            newHead: baseCommit.payload.hash,
+            commits: [baseCommit.payload],
+          })
+      ).status
+    ).toBe(200);
+
+    const terminalA = makeCommit({
+      files: [{ path: "seed.txt", content: "terminal A update" }],
+      parents: [baseCommit.payload.hash],
+      message: "Terminal A push",
+      timestampSeconds: 1700000200,
+    });
+    const terminalB = makeCommit({
+      files: [{ path: "seed.txt", content: "terminal B newer update" }],
+      parents: [baseCommit.payload.hash],
+      message: "Terminal B push",
+      timestampSeconds: 1700000201,
+    });
+    for (const h of [...terminalA.blobs.keys(), ...terminalB.blobs.keys()]) {
+      uploadedKeys.push(buildBlobObjectKey(repoId, h));
+    }
+
+    // Same user initiates push from Terminal A, then supersedes it with Terminal B on the same branch
+    const initA = await request(app)
+      .post("/api/v1/repos/alice/demo-repo/push/init")
+      .set("Authorization", `Bearer ${writePat}`)
+      .send({
+        branch: "main",
+        expectedOldHead: baseCommit.payload.hash,
+        commits: [terminalA.payload],
+      });
+    expect(initA.status).toBe(200);
+
+    const initB = await request(app)
+      .post("/api/v1/repos/alice/demo-repo/push/init")
+      .set("Authorization", `Bearer ${writePat}`)
+      .send({
+        branch: "main",
+        expectedOldHead: baseCommit.payload.hash,
+        commits: [terminalB.payload],
+      });
+    expect(initB.status).toBe(200);
+
+    await Promise.all([
+      uploadMissingBlobs(initA.body.missingBlobs, terminalA.blobs),
+      uploadMissingBlobs(initB.body.missingBlobs, terminalB.blobs),
+    ]);
+
+    // Terminal A's superseded session is cleanly rejected with PUSH_SESSION_EXPIRED and clear guidance
+    const finA = await request(app)
+      .post("/api/v1/repos/alice/demo-repo/push/finalize")
+      .set("Authorization", `Bearer ${writePat}`)
+      .send({
+        pushId: initA.body.pushId,
+        branch: "main",
+        expectedOldHead: baseCommit.payload.hash,
+        newHead: terminalA.payload.hash,
+        commits: [terminalA.payload],
+      });
+    expect(finA.status).toBe(409);
+    expect(finA.body.error.code).toBe("PUSH_SESSION_EXPIRED");
+    expect(finA.body.error.message).toMatch(/superseded/i);
+
+    // Terminal B completes cleanly with zero quota leakage from Terminal A
+    const finB = await request(app)
+      .post("/api/v1/repos/alice/demo-repo/push/finalize")
+      .set("Authorization", `Bearer ${writePat}`)
+      .send({
+        pushId: initB.body.pushId,
+        branch: "main",
+        expectedOldHead: baseCommit.payload.hash,
+        newHead: terminalB.payload.hash,
+        commits: [terminalB.payload],
+      });
+    expect(finB.status).toBe(200);
+
+    const expectedBytes = "seed".length + "terminal B newer update".length;
+    const repoDoc = await RepositoryModel.findById(repoId).lean();
+    expect(repoDoc?.sizeBytes).toBe(expectedBytes);
+  });
+
   it("enforces auth, PAT scopes, unverified-email policy, private 404 masking, and cross-repo blob isolation", async () => {
     const c1 = makeCommit({
       files: [{ path: "doc.txt", content: "public doc" }],

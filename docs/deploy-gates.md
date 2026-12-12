@@ -30,6 +30,16 @@ Every item below is a **hard release gate** before exposing the backend publicly
 - [ ] **Transactional email via AWS SES:** Swap local SMTP/Mailpit for production SES sender with SPF/DKIM/DMARC verified; keep `REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS=true`.
 - [ ] **IAM & least privilege:** Production API runs under an IAM role scoped solely to `s3:PutObject`, `s3:GetObject`, `s3:HeadObject`, `s3:DeleteObject`, and `s3:ListBucket` on the dedicated RepoSphere bucket + `ses:SendEmail`.
 - [ ] **HTTPS enforcement:** TLS termination active on API and frontend; CLI rejects non-HTTPS remotes outside localhost.
+- [ ] **Frontend Content-Security-Policy (CSP):** Deliver strict CSP response headers on the SPA (`vercel.json` / CDN edge):
+  - `default-src 'self'`
+  - `script-src 'self'` (no `'unsafe-inline'` or `'unsafe-eval'`)
+  - `style-src 'self' 'unsafe-inline'` (required for `@primer/react` and inline React style attributes while scripts remain strictly `'self'`)
+  - `font-src 'self'` (self-hosted `@fontsource` Inter & JetBrains Mono only; zero third-party font CDNs)
+  - `img-src 'self' data: https:` (same-origin assets/SVG data URIs plus validated `https://` user avatars; rendered READMEs strip/block external `<img>` tags)
+  - `connect-src 'self' https://api.<domain>` (exact API origin replacing wildcard `https:` for production builds)
+  - `frame-ancestors 'none'` (clickjacking protection)
+  - `object-src 'none'` (block plugins/Flash/PDF embeds)
+  - `base-uri 'self'` and `form-action 'self'` (prevent base tag hijacking and cross-origin form submission)
 
 ## 6. Observability, Readiness & Load Verification (Blocking)
 - [ ] **Health vs readiness probes:** `/healthz` and `/readyz` (checking MongoDB + S3 + Redis connectivity) wired into orchestrator health checks and graceful `SIGTERM` shutdown (`server.close()` draining in-flight requests cleanly).
