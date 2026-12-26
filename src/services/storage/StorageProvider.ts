@@ -33,9 +33,16 @@ export interface StorageObjectSummary {
   lastModified?: Date;
 }
 
+export interface RequiredPutHeadersOptions {
+  contentType?: string;
+  checksumSha256Base64?: string;
+}
+
 export interface StorageProvider {
+  readonly enforcesUploadChecksumOnPut?: boolean;
   put(key: string, body: Buffer | Uint8Array | string, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
+  getStream?(key: string): Promise<NodeJS.ReadableStream | null>;
   head(key: string): Promise<StorageObjectHead | null>;
   delete(key: string): Promise<void>;
   listKeys(prefix: string): Promise<string[]>;
@@ -43,6 +50,7 @@ export interface StorageProvider {
   deletePrefix(prefix: string): Promise<number>;
   getPresignedPutUrl(key: string, options?: PresignedPutOptions): Promise<string>;
   getPresignedGetUrl(key: string, options?: PresignedGetOptions): Promise<string>;
+  getRequiredPutHeaders?(options?: RequiredPutHeadersOptions): Record<string, string>;
 }
 
 /**

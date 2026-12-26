@@ -72,15 +72,20 @@ Indexes: unique `{repo, number}`; `{repo, state, createdAt:-1}`; `{assignees, st
 ### RefreshToken, PersonalAccessToken, AuditLog
 Specified in 04-auth.md.
 
-## 4. Object storage layout (S3)
+## 4. Object storage layout & provider neutrality
+
+The storage layer runs behind the provider-neutral `StorageProvider` interface selected by `STORAGE_PROVIDER=minio|s3|r2|azure`:
+
+- **`S3StorageProvider` (`minio`, `s3`, `r2`):** Targets local MinIO, AWS S3 (IAM Task Role / keys), or Cloudflare R2 (`S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com`, `S3_REGION=auto`). Uses presigned PUT/GET URLs (`<= 600s`) with signed `ContentLength` and `x-amz-checksum-sha256`.
+- **`AzureBlobStorageProvider` (`azure`):** Targets Azure Blob Storage in private containers (zero anonymous public access). In production it authenticates with Managed Identity / `DefaultAzureCredential` and issues short-lived **User Delegation SAS** URLs (`<= 600s`, `cw` on upload, `r` on download — zero account keys). Connection-string Shared Key mode (`AZURE_STORAGE_CONNECTION_STRING`) is allowed strictly for local Azurite testing and rejected when `NODE_ENV=production`.
 
 ```
-s3://<bucket>/repos/<repoId>/objects/<sha256>      # immutable blob, key = content hash
+repos/<repoId>/objects/<sha256>      # immutable blob, key = content hash
 ```
 
 - Per-repo prefix keeps authorization simple and isolates tenants. Dedupe happens within a repo.
-- Bucket is private; Block Public Access on; server-side encryption on.
-- Optional lifecycle rule for aborted multipart uploads.
+- Bucket/container is private (Block Public Access / zero anonymous blob access); server-side encryption on.
+- Optional lifecycle rule for aborted multipart uploads / unreferenced staging blobs.
 - Orphaned blobs (uploaded but never referenced by a finalized commit) are removed by a scheduled job after 24 hours.
 
 ## 5. Hashing specification
@@ -148,7 +153,9 @@ sequenceDiagram
 
 Concurrency: the branch update is `findOneAndUpdate({repo, name, head: expectedOldHead}, {head: newHead})`. No match means another push won; return `409 NON_FAST_FORWARD` and the CLI asks the user to pull first. If the **same user** opens a newer `push/init` on the same repository and branch before an earlier pending push from another terminal finishes, the server releases the superseded pending session (preserving any quota-free retries only for blobs missing from the new push); finalizing the earlier `pushId` then returns `409 PUSH_SESSION_EXPIRED` (`"Push session was superseded by a newer push on this branch or expired; run push/init again"`). Commit inserts are idempotent (unique `{repo, hash}`), so retries are safe.
 
-Verification note: presigned PUT URLs sign `ContentLength` and `ChecksumSHA256` (`x-amz-checksum-sha256` base64); tested live against MinIO (`403 SignatureDoesNotMatch` on mismatched length, `400 XAmzContentChecksumMismatch` on tampered bytes) and standard on AWS S3. Regardless, `push/finalize` always verifies existence and exact byte length via `HEAD` before committing metadata.
+Verification note: S3/MinIO/R2 presigned PUT URLs sign `ContentLength` and `ChecksumSHA256` (`x-amz-checksum-sha256` base64); tested live against MinIO (`403 SignatureDoesNotMatch` on mismatched length, `400 XAmzContentChecksumMismatch` on tampered bytes). Per Azure Blob Storage REST documentation (`Put Blob`), Azure does not support a payload SHA-256 checksum header (only `Content-MD5` / `x-ms-content-crc64`; `x-ms-encryption-key-sha256` is solely for customer-provided encryption keys), and Azure SAS tokens (`generateBlobSASQueryParameters`) do not enforce a request `Content-Length` limit in the token signature itself. Therefore:
+1. `push/init` sends provider-appropriate `requiredHeaders` (`x-amz-checksum-sha256` for S3/MinIO/R2; `x-ms-blob-type: BlockBlob` for Azure Blob).
+2. Regardless of provider, `push/finalize` checks existence and exact byte length via `head(key)` (deleting oversized/mismatched blobs immediately). When `enforcesUploadChecksumOnPut` is `false` (Azure Blob), `push/finalize` **streams each newly uploaded blob back** within `min(declaredSize, MAX_FILE_SIZE_BYTES)`, computes its SHA-256 digest incrementally, **deletes** any corrupted or oversized object on mismatch (`400 BLOB_CHECKSUM_MISMATCH` / `BLOB_SIZE_MISMATCH` / `FILE_TOO_LARGE`), and releases reserved `PushSession` quota cleanly. Already-recorded `RepoBlob` entries are never re-streamed.
 
 Quota accounting rules (enforced per repo via `REPO_QUOTA_BYTES` and per user via `USER_QUOTA_BYTES`):
 1. **Reserve at `push/init`:** Sum declared sizes of blobs that are *not* already present in the repository (`missingBlobs` only—never count existing repo blobs twice) and verify/reserve against `REPO_QUOTA_BYTES` and `USER_QUOTA_BYTES`.

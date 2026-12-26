@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { Types } from "mongoose";
 import { CommitModel } from "../../db/models/Commit";
 import {
@@ -53,10 +54,7 @@ export interface PresignedUploadTarget {
   size: number;
   putUrl: string;
   expiresInSeconds: number;
-  requiredHeaders: {
-    "Content-Type": string;
-    "x-amz-checksum-sha256": string;
-  };
+  requiredHeaders: Record<string, string>;
 }
 
 export interface PullCommitDto {
@@ -625,6 +623,7 @@ export async function initPush(params: {
     })
   );
 
+  const requiresPutChecksumHeader = storage.enforcesUploadChecksumOnPut !== false;
   const expectedChecksumMatches = (
     hash: string,
     declaredSize: number,
@@ -632,7 +631,7 @@ export async function initPush(params: {
   ) =>
     head !== null &&
     head.sizeBytes === declaredSize &&
-    head.checksumSha256 === sha256HexToBase64(hash);
+    (!requiresPutChecksumHeader || head.checksumSha256 === sha256HexToBase64(hash));
 
   const missingEntries = headChecks.filter(
     ({ blob, existingHead }) => !expectedChecksumMatches(blob.hash, blob.size, existingHead)
@@ -654,17 +653,23 @@ export async function initPush(params: {
           expiresInSeconds: LIMITS.PRESIGNED_URL_TTL_SECONDS,
           contentType: "application/octet-stream",
           contentLength: blob.size,
-          checksumSha256Base64: checksumBase64,
+          ...(requiresPutChecksumHeader ? { checksumSha256Base64: checksumBase64 } : {}),
         });
+        const requiredHeaders = storage.getRequiredPutHeaders
+          ? storage.getRequiredPutHeaders({
+              contentType: "application/octet-stream",
+              checksumSha256Base64: checksumBase64,
+            })
+          : {
+              "Content-Type": "application/octet-stream",
+              "x-amz-checksum-sha256": checksumBase64,
+            };
         return {
           hash: blob.hash,
           size: blob.size,
           putUrl,
           expiresInSeconds: LIMITS.PRESIGNED_URL_TTL_SECONDS,
-          requiredHeaders: {
-            "Content-Type": "application/octet-stream",
-            "x-amz-checksum-sha256": checksumBase64,
-          },
+          requiredHeaders,
         };
       })
     );
@@ -755,6 +760,96 @@ function assertSessionManifestMatches(params: {
       "Finalize blobs do not match initialized push session manifest"
     );
   }
+}
+
+async function verifyStreamedBlobIntegrity(params: {
+  storage: StorageProvider;
+  key: string;
+  expectedHash: string;
+  declaredSize: number;
+}): Promise<number> {
+  const { storage, key, expectedHash, declaredSize } = params;
+  const maxAllowedBytes = Math.min(declaredSize, LIMITS.MAX_FILE_SIZE_BYTES);
+  const hasher = crypto.createHash("sha256");
+  let streamedBytes = 0;
+
+  if (storage.getStream) {
+    const stream = await storage.getStream(key);
+    if (!stream) {
+      throw ApiError.badRequest(
+        "BLOB_MISSING",
+        `Referenced blob ${expectedHash} has not been uploaded to object storage`
+      );
+    }
+
+    try {
+      for await (const rawChunk of stream as AsyncIterable<Buffer | Uint8Array | string>) {
+        const chunk = Buffer.isBuffer(rawChunk)
+          ? rawChunk
+          : typeof rawChunk === "string"
+            ? Buffer.from(rawChunk, "utf8")
+            : Buffer.from(rawChunk);
+        streamedBytes += chunk.byteLength;
+        if (streamedBytes > LIMITS.MAX_FILE_SIZE_BYTES) {
+          throw ApiError.badRequest(
+            "FILE_TOO_LARGE",
+            `Uploaded blob ${expectedHash} exceeds max file size (${LIMITS.MAX_FILE_SIZE_BYTES} bytes)`
+          );
+        }
+        if (streamedBytes > maxAllowedBytes) {
+          throw ApiError.badRequest(
+            "BLOB_SIZE_MISMATCH",
+            `Uploaded blob ${expectedHash} size exceeds declared size (${declaredSize})`
+          );
+        }
+        hasher.update(chunk);
+      }
+    } finally {
+      const destroyable = stream as { destroy?: () => void };
+      if (typeof destroyable.destroy === "function") {
+        destroyable.destroy();
+      }
+    }
+  } else {
+    const buf = await storage.get(key);
+    if (!buf) {
+      throw ApiError.badRequest(
+        "BLOB_MISSING",
+        `Referenced blob ${expectedHash} has not been uploaded to object storage`
+      );
+    }
+    streamedBytes = buf.byteLength;
+    if (streamedBytes > LIMITS.MAX_FILE_SIZE_BYTES) {
+      throw ApiError.badRequest(
+        "FILE_TOO_LARGE",
+        `Uploaded blob ${expectedHash} exceeds max file size (${LIMITS.MAX_FILE_SIZE_BYTES} bytes)`
+      );
+    }
+    if (streamedBytes !== declaredSize) {
+      throw ApiError.badRequest(
+        "BLOB_SIZE_MISMATCH",
+        `Uploaded blob ${expectedHash} size (${streamedBytes}) does not match declared size (${declaredSize})`
+      );
+    }
+    hasher.update(buf);
+  }
+
+  if (streamedBytes !== declaredSize) {
+    throw ApiError.badRequest(
+      "BLOB_SIZE_MISMATCH",
+      `Uploaded blob ${expectedHash} size (${streamedBytes}) does not match declared size (${declaredSize})`
+    );
+  }
+
+  const computedHash = hasher.digest("hex");
+  if (computedHash !== expectedHash) {
+    throw ApiError.badRequest(
+      "BLOB_CHECKSUM_MISMATCH",
+      `Uploaded blob ${expectedHash} SHA-256 checksum verification failed`
+    );
+  }
+
+  return streamedBytes;
 }
 
 export async function finalizePush(params: {
@@ -917,7 +1012,8 @@ export async function finalizePush(params: {
     verifiedBlobs = await withStorageGuard(() =>
       mapWithConcurrency(unrecordedHashes, STORAGE_CONCURRENCY, async (hash) => {
         const declaredSize = declaredMap.get(hash)!;
-        const head = await storage.head(buildBlobObjectKey(repoId, hash));
+        const key = buildBlobObjectKey(repoId, hash);
+        const head = await storage.head(key);
         if (!head) {
           throw ApiError.badRequest(
             "BLOB_MISSING",
@@ -925,12 +1021,14 @@ export async function finalizePush(params: {
           );
         }
         if (head.sizeBytes > LIMITS.MAX_FILE_SIZE_BYTES) {
+          await storage.delete(key).catch(() => undefined);
           throw ApiError.badRequest(
             "FILE_TOO_LARGE",
             `Uploaded blob ${hash} exceeds max file size (${LIMITS.MAX_FILE_SIZE_BYTES} bytes)`
           );
         }
         if (head.sizeBytes !== declaredSize) {
+          await storage.delete(key).catch(() => undefined);
           throw ApiError.badRequest(
             "BLOB_SIZE_MISMATCH",
             `Uploaded blob ${hash} size (${head.sizeBytes}) does not match declared size (${declaredSize})`
@@ -938,7 +1036,36 @@ export async function finalizePush(params: {
         }
 
         const expectedChecksumBase64 = sha256HexToBase64(hash);
+        if (storage.enforcesUploadChecksumOnPut !== false && head.checksumSha256) {
+          if (head.checksumSha256 !== expectedChecksumBase64) {
+            await storage.delete(key).catch(() => undefined);
+            throw ApiError.badRequest(
+              "BLOB_CHECKSUM_MISMATCH",
+              `Uploaded blob ${hash} SHA-256 checksum verification failed`
+            );
+          }
+          return { hash, sizeBytes: head.sizeBytes };
+        }
+
+        // Providers without a native SHA-256 PUT checksum header (e.g., Azure Blob Storage)
+        // must be streamed back at finalize to verify SHA-256 and exact length cleanly.
+        if (storage.enforcesUploadChecksumOnPut === false) {
+          try {
+            const verifiedSize = await verifyStreamedBlobIntegrity({
+              storage,
+              key,
+              expectedHash: hash,
+              declaredSize,
+            });
+            return { hash, sizeBytes: verifiedSize };
+          } catch (err) {
+            await storage.delete(key).catch(() => undefined);
+            throw err;
+          }
+        }
+
         if (head.checksumSha256 !== expectedChecksumBase64) {
+          await storage.delete(key).catch(() => undefined);
           throw ApiError.badRequest(
             "BLOB_CHECKSUM_MISMATCH",
             `Uploaded blob ${hash} SHA-256 checksum verification failed`

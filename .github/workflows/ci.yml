@@ -46,20 +46,24 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Start MinIO container for S3 integration tests
+      - name: Start MinIO and Azurite containers for storage integration tests
         run: |
           docker run -d --name ci-minio -p 127.0.0.1:9000:9000 \
             -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
             pgsty/minio:latest@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372 \
             server /data
+          docker run -d --name ci-azurite -p 127.0.0.1:10000:10000 \
+            mcr.microsoft.com/azure-storage/azurite:3.35.0@sha256:647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37 \
+            azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --skipApiVersionCheck
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:9000/minio/health/live; then
-              echo "MinIO is ready"
+            if curl -sf http://127.0.0.1:9000/minio/health/live && nc -z 127.0.0.1 10000; then
+              echo "MinIO and Azurite are ready"
               exit 0
             fi
             sleep 1
           done
           docker logs ci-minio
+          docker logs ci-azurite
           exit 1
 
       - name: Test
@@ -73,11 +77,13 @@ jobs:
           S3_ENDPOINT: http://127.0.0.1:9000
           AWS_ACCESS_KEY_ID: minioadmin
           AWS_SECRET_ACCESS_KEY: minioadmin
+          AZURE_STORAGE_CONNECTION_STRING: UseDevelopmentStorage=true
+          AZURE_STORAGE_CONTAINER: reposphere-local
         run: npm test
 
-      - name: Stop MinIO container
+      - name: Stop MinIO and Azurite containers
         if: always()
-        run: docker rm -f ci-minio || true
+        run: docker rm -f ci-minio ci-azurite || true
 
       - name: Build
         run: npm run build
