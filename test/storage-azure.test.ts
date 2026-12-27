@@ -645,4 +645,130 @@ describe("AzureBlobStorageProvider & finalized SHA-256 integrity against Azurite
     expect(afterGraceReport.deletedOrWouldDeleteKeys).toEqual([orphanKey]);
     expect(await provider.head(orphanKey)).toBeNull();
   });
+
+  it("reads small and zero-byte blobs via provider.get() and provider.getStream() and serves inline blob endpoint", async () => {
+    const textBytes = Buffer.from("# Live README\nSmall blob read check.\n", "utf8");
+    const textHash = hashBlob(textBytes);
+    const emptyBytes = Buffer.alloc(0);
+    const emptyHash = hashBlob(emptyBytes);
+
+    const directKey = buildBlobObjectKey("6500000000000000000000cc", textHash);
+    const emptyKey = buildBlobObjectKey("6500000000000000000000cc", emptyHash);
+
+    await provider.put(directKey, textBytes, "text/markdown");
+    await provider.put(emptyKey, emptyBytes, "text/plain");
+
+    // Verify exact payload read without Azure 416 InvalidRange
+    const readBack = await provider.get(directKey);
+    expect(readBack?.equals(textBytes)).toBe(true);
+
+    const readEmpty = await provider.get(emptyKey);
+    expect(readEmpty).not.toBeNull();
+    expect(readEmpty?.byteLength).toBe(0);
+
+    const missing = await provider.get(
+      buildBlobObjectKey("6500000000000000000000cc", "0".repeat(64))
+    );
+    expect(missing).toBeNull();
+
+    const emptyStream = await provider.getStream(emptyKey);
+    expect(emptyStream).not.toBeNull();
+    const streamChunks: Buffer[] = [];
+    for await (const chunk of emptyStream!) {
+      streamChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    expect(Buffer.concat(streamChunks).byteLength).toBe(0);
+
+    await provider.deletePrefix("repos/6500000000000000000000cc/objects/");
+
+    // End-to-end API route: push README.md via Azurite and fetch GET /repos/:owner/:name/blob/main/README.md
+    const repo = await RepositoryModel.create({
+      owner: ownerId,
+      name: `azure-blob-read-${crypto.randomUUID().slice(0, 5)}`,
+      description: "Inline blob read check",
+      visibility: "private",
+      defaultBranch: "main",
+    });
+    const treeEntries: TreeEntry[] = [
+      { path: "README.md", mode: "100644", blob: textHash, size: textBytes.byteLength },
+      { path: ".gitkeep", mode: "100644", blob: emptyHash, size: 0 },
+    ];
+    const treeHash = hashTree(treeEntries);
+    const commitHash = hashCommit({
+      treeHash,
+      parents: [],
+      authorName: username,
+      authorEmail: `${username}@example.com`,
+      timestampSeconds: 1765500100,
+      message: "readme + empty file",
+    });
+
+    const commitsInput = [
+      {
+        hash: commitHash,
+        parents: [],
+        treeHash,
+        tree: treeEntries,
+        author: {
+          name: username,
+          email: `${username}@example.com`,
+          timestampSeconds: 1765500100,
+        },
+        message: "readme + empty file",
+      },
+    ];
+
+    const init = await initPush({
+      repo,
+      actorId: ownerId,
+      storage: provider,
+      input: {
+        branch: "main",
+        expectedOldHead: null,
+        newHead: commitHash,
+        commits: commitsInput,
+      },
+    });
+
+    for (const missingBlob of init.missingBlobs) {
+      const body = missingBlob.hash === textHash ? textBytes : emptyBytes;
+      const putRes = await fetch(missingBlob.putUrl, {
+        method: "PUT",
+        headers: missingBlob.requiredHeaders,
+        body,
+      });
+      expect(putRes.ok).toBe(true);
+    }
+
+    await finalizePush({
+      repo,
+      actorId: ownerId,
+      storage: provider,
+      input: {
+        pushId: init.pushId,
+        branch: "main",
+        expectedOldHead: null,
+        newHead: commitHash,
+        commits: commitsInput,
+      },
+    });
+
+    const readmeRes = await fetch(
+      `${baseUrl}/api/v1/repos/${username}/${repo.name}/blob/main/README.md`,
+      { headers: { Authorization: `Bearer ${userToken}` } }
+    );
+    expect(readmeRes.status).toBe(200);
+    const readmeBody = (await readmeRes.json()) as { mode: string; content: string };
+    expect(readmeBody.mode).toBe("inline");
+    expect(readmeBody.content).toBe(textBytes.toString("utf8"));
+
+    const emptyApiRes = await fetch(
+      `${baseUrl}/api/v1/repos/${username}/${repo.name}/blob/main/.gitkeep`,
+      { headers: { Authorization: `Bearer ${userToken}` } }
+    );
+    expect(emptyApiRes.status).toBe(200);
+    const emptyApiBody = (await emptyApiRes.json()) as { mode: string; content: string };
+    expect(emptyApiBody.mode).toBe("inline");
+    expect(emptyApiBody.content).toBe("");
+  });
 });

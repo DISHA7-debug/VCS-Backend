@@ -281,13 +281,17 @@ export class AzureBlobStorageProvider implements StorageProvider {
     const blobClient = this.containerClient.getBlockBlobClient(validKey);
 
     try {
-      const buf = await blobClient.downloadToBuffer(0, LIMITS.MAX_FILE_SIZE_BYTES + 1);
-      if (buf.byteLength > LIMITS.MAX_FILE_SIZE_BYTES) {
+      const props = await blobClient.getProperties();
+      const size = props.contentLength ?? 0;
+      if (size > LIMITS.MAX_FILE_SIZE_BYTES) {
         throw new Error(
           `Blob ${validKey} exceeds max file size (${LIMITS.MAX_FILE_SIZE_BYTES} bytes)`
         );
       }
-      return buf;
+      if (size === 0) {
+        return Buffer.alloc(0);
+      }
+      return await blobClient.downloadToBuffer(0, size);
     } catch (err) {
       if (isNotFoundAzureError(err)) {
         return null;
@@ -302,7 +306,13 @@ export class AzureBlobStorageProvider implements StorageProvider {
     const blobClient = this.containerClient.getBlockBlobClient(validKey);
 
     try {
-      const res = await blobClient.download(0, LIMITS.MAX_FILE_SIZE_BYTES + 1);
+      const res = await blobClient.download(0);
+      if ((res.contentLength ?? 0) > LIMITS.MAX_FILE_SIZE_BYTES) {
+        (res.readableStreamBody as { destroy?: () => void } | undefined)?.destroy?.();
+        throw new Error(
+          `Blob ${validKey} exceeds max file size (${LIMITS.MAX_FILE_SIZE_BYTES} bytes)`
+        );
+      }
       return res.readableStreamBody ?? null;
     } catch (err) {
       if (isNotFoundAzureError(err)) {
