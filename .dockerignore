@@ -31,6 +31,12 @@ packages/*/test
 packages/*/vectors
 docs
 *.md
+*.png
+*.webp
+*.jpg
+*.jpeg
+*.gif
+screenshots
 docker-compose.yml
 
 # OS & editor artifacts

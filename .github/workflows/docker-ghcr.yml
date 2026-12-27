@@ -43,13 +43,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract Docker metadata (tags & OCI labels)
+      - name: Extract Docker metadata (immutable commit SHA tag + latest convenience tag)
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
           images: ${{ steps.repo.outputs.image }}
           tags: |
-            type=sha,prefix=sha-
+            type=sha,prefix=sha-,format=long
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build local linux/amd64 image for scanning
@@ -62,21 +62,57 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Verify image excludes .env, tests, docs, and screenshots
+        run: |
+          docker run --rm --entrypoint sh "${{ steps.repo.outputs.image }}:ci-scan" -c '
+            set -e
+            for forbidden in .env .env.local test packages/core/test cli/src docs; do
+              if [ -e "/app/$forbidden" ]; then
+                echo "Forbidden path found inside container image: /app/$forbidden"
+                exit 1
+              fi
+            done
+            leaks=$(find /app -maxdepth 3 \( -name "*.env*" -o -name "*.png" -o -name "*.webp" -o -name "*.jpg" -o -name "*.jpeg" -o -name "*.gif" -o -name "*.md" \) ! -path "/app/node_modules/*" | head -n 20)
+            if [ -n "$leaks" ]; then
+              echo "Forbidden files found inside container image:"
+              echo "$leaks"
+              exit 1
+            fi
+            echo "Verified: image contains runtime artifacts only (no .env, tests, docs, or screenshots)."
+          '
+
       - name: Scan built image with Trivy (non-blocking)
         uses: aquasecurity/trivy-action@v0.36.0
         continue-on-error: true
         with:
           image-ref: ${{ steps.repo.outputs.image }}:ci-scan
           format: table
+          output: trivy-report.txt
           exit-code: "0"
           ignore-unfixed: true
           vuln-type: os,library
           severity: CRITICAL,HIGH
 
+      - name: Print Trivy scan summary (non-blocking)
+        if: always()
+        run: |
+          if [ -s trivy-report.txt ]; then
+            cat trivy-report.txt
+            {
+              echo "### Trivy Image Scan Summary (Non-Blocking)"
+              echo '```text'
+              head -n 120 trivy-report.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Trivy report file not generated." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # Package visibility note:
-      # After the first push on main, set the package visibility to Public once in
+      # GitHub Container Registry packages may default to Private on first publish.
+      # After the first push on main, set package visibility to Public once in
       # GitHub -> Packages -> vcs-backend -> Package settings so Azure Container Apps
-      # can pull the image without storing a registry credential.
+      # can pull anonymously by commit SHA tag (`sha-<40-char-sha>`).
       - name: Push image to GHCR on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@v7.4.0
