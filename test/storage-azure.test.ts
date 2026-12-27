@@ -27,10 +27,12 @@ import {
 } from "../src/services/storage";
 import { deleteRepositoryByDoc } from "../src/modules/repos/repos.service";
 import { logger } from "../src/config/logger";
+import { MIN_ORPHAN_GRACE_MS, runOrphanBlobSweep } from "../src/jobs/orphanSweep";
 import {
   finalizePush,
   getBlobOversizeRejectionCount,
   initPush,
+  sweepExpiredPushSessions,
 } from "../src/modules/vcs/transfer.service";
 
 const AZURITE_CONN_STRING =
@@ -525,4 +527,122 @@ describe("AzureBlobStorageProvider & finalized SHA-256 integrity against Azurite
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   }, 20_000);
+
+  it("removes unfinalized Azure SAS blobs via session expiry cleanup and orphan sweep (> SAS lifetime grace)", async () => {
+    const repo = await RepositoryModel.create({
+      owner: ownerId,
+      name: `azure-orphan-${crypto.randomUUID().slice(0, 5)}`,
+      description: "Azure orphan cleanup repo",
+      visibility: "private",
+      defaultBranch: "main",
+    });
+    const repoId = String(repo._id);
+    const ts = 1765500500;
+
+    // 1. Session expiry cleanup removes unfinalized SAS uploads and releases quota
+    const abandonedBytes = Buffer.from("abandoned-sas-upload-never-finalized", "utf8");
+    const abandonedHash = hashBlob(abandonedBytes);
+    const abandonedTree: TreeEntry[] = [
+      {
+        path: "abandoned.txt",
+        mode: "100644",
+        blob: abandonedHash,
+        size: abandonedBytes.byteLength,
+      },
+    ];
+    const abandonedTreeHash = hashTree(abandonedTree);
+    const abandonedCommitHash = hashCommit({
+      treeHash: abandonedTreeHash,
+      parents: [],
+      authorName: username,
+      authorEmail: `${username}@example.com`,
+      timestampSeconds: ts,
+      message: "abandoned commit",
+    });
+
+    const initAbandoned = await initPush({
+      repo,
+      actorId: ownerId,
+      storage: provider,
+      input: {
+        branch: "main",
+        expectedOldHead: null,
+        newHead: abandonedCommitHash,
+        commits: [
+          {
+            hash: abandonedCommitHash,
+            parents: [],
+            treeHash: abandonedTreeHash,
+            tree: abandonedTree,
+            author: { name: username, email: `${username}@example.com`, timestampSeconds: ts },
+            message: "abandoned commit",
+          },
+        ],
+      },
+    });
+    expect(initAbandoned.missingBlobs[0]?.expiresInSeconds).toBe(300);
+
+    const abandonedKey = buildBlobObjectKey(repoId, abandonedHash);
+    const putAbandoned = await fetch(initAbandoned.missingBlobs[0]!.putUrl, {
+      method: "PUT",
+      headers: initAbandoned.missingBlobs[0]!.requiredHeaders,
+      body: abandonedBytes,
+    });
+    expect(putAbandoned.ok).toBe(true);
+    expect(await provider.head(abandonedKey)).not.toBeNull();
+
+    // Expire push session without calling finalize -> sweep releases quota & deletes Azure blob
+    await PushSessionModel.updateOne(
+      { _id: initAbandoned.pushId },
+      { $set: { expiresAt: new Date(Date.now() - 5_000) } }
+    );
+    const sessionSweep = await sweepExpiredPushSessions(provider);
+    expect(sessionSweep.releasedSessions).toBe(1);
+    expect(sessionSweep.deletedObjects).toBe(1);
+    expect(await provider.head(abandonedKey)).toBeNull();
+    expect((await RepositoryModel.findById(repoId).lean())?.sizeBytes).toBe(0);
+
+    // 2. Orphan sweep enforces grace period strictly longer than Azure 300s SAS lifetime
+    const orphanBytes = Buffer.from("dangling-unfinalized-sas-blob", "utf8");
+    const orphanHash = hashBlob(orphanBytes);
+    const orphanKey = buildBlobObjectKey(repoId, orphanHash);
+    const sasPutUrl = await provider.getPresignedPutUrl(orphanKey, {
+      expiresInSeconds: 300,
+      contentType: "application/octet-stream",
+      contentLength: orphanBytes.byteLength,
+    });
+    const sasPutRes = await fetch(sasPutUrl, {
+      method: "PUT",
+      headers: provider.getRequiredPutHeaders({ contentType: "application/octet-stream" }),
+      body: orphanBytes,
+    });
+    expect(sasPutRes.ok).toBe(true);
+    expect(MIN_ORPHAN_GRACE_MS).toBeGreaterThan(300_000);
+
+    // Grace period shorter than session/SAS window must reject
+    await expect(
+      runOrphanBlobSweep({ storage: provider, repoId, gracePeriodMs: 300_000 })
+    ).rejects.toMatchObject({ statusCode: 400, code: "UNSAFE_GRACE_PERIOD" });
+
+    // Inside grace window (>300s SAS lifetime): unfinalized orphan blob is spared
+    const withinGraceReport = await runOrphanBlobSweep({
+      storage: provider,
+      repoId,
+      gracePeriodMs: MIN_ORPHAN_GRACE_MS,
+      now: new Date(),
+    });
+    expect(withinGraceReport.withinGraceCount).toBe(1);
+    expect(withinGraceReport.deletedOrWouldDeleteKeys).toEqual([]);
+    expect(await provider.head(orphanKey)).not.toBeNull();
+
+    // Past grace window (> SAS lifetime): orphan sweep deletes the unfinalized Azure blob
+    const afterGraceReport = await runOrphanBlobSweep({
+      storage: provider,
+      repoId,
+      gracePeriodMs: MIN_ORPHAN_GRACE_MS,
+      now: new Date(Date.now() + MIN_ORPHAN_GRACE_MS + 60_000),
+    });
+    expect(afterGraceReport.deletedOrWouldDeleteKeys).toEqual([orphanKey]);
+    expect(await provider.head(orphanKey)).toBeNull();
+  });
 });
