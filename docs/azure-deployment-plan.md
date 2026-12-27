@@ -98,7 +98,11 @@ az containerapp env create \
 ### 2.3 Prepare Required Secrets (Never Commit to Repo or Paste in Chat)
 
 1. **[ACTION REQUIRED — PASTE SECRET] MongoDB Atlas (`M0`, AWS Mumbai `ap-south-1`):**
-   - **Where:** MongoDB Atlas -> *Database Access -> Add New Database User* (`readWrite` on `reposphere` only, strong password) -> *Network Access* (`0.0.0.0/0` while Container Apps has no static NAT egress, paired with TLS SRV + strong unique credentials) -> *Connect -> Drivers -> Copy SRV string*.
+   - **Where:** MongoDB Atlas -> *Database Access*:
+     - Create API user `reposphere-api` (`readWrite` on database `reposphere` only, strong generated password).
+     - Create dedicated orphan-sweep user `reposphere-sweep` using the minimal Custom Role in §3 (`ORPHAN_SWEEP_MONGODB_URI`).
+   - *Network Access:* `0.0.0.0/0` while Container Apps has no static NAT egress, paired with TLS SRV + strong unique credentials.
+   - *Connect -> Drivers -> Copy SRV strings*.
 2. **[ACTION REQUIRED — PASTE SECRET] Brevo SMTP URL (`SMTP_URL`):**
    - **Where:** Brevo Dashboard -> *Senders, Domains & IPs -> Senders* (verify `SES_FROM`) -> *SMTP & API -> SMTP tab* -> copy **SMTP Login** (URL-encode `@` as `%40`) and **SMTP Key**.
    - Format: `smtp://<url-encoded-brevo-login>:<brevo-smtp-key>@smtp-relay.brevo.com:587`
@@ -285,6 +289,7 @@ Configure under **GitHub -> `DISHA7-debug/VCS-Backend` -> Settings -> Secrets an
 
 | Kind | Name | Secret? | Value | Used By |
 | --- | --- | --- | --- | --- |
+| **Variable** | `DEPLOY_ENABLED` | No | `'false'` (or unset until §2 setup completes; set `'true'` to enable Azure deploys) | Deploy gate in `.github/workflows/docker-ghcr.yml` |
 | **Variable** | `AZURE_TENANT_ID` | No | `$TENANT_ID` | Both OIDC workflows |
 | **Variable** | `AZURE_SUBSCRIPTION_ID` | No | `$SUBSCRIPTION_ID` | Both OIDC workflows |
 | **Variable** | `AZURE_DEPLOY_CLIENT_ID` | No | `$DEPLOY_APP_ID` | Deploy workflow (`production` env) |
@@ -293,30 +298,30 @@ Configure under **GitHub -> `DISHA7-debug/VCS-Backend` -> Settings -> Secrets an
 | **Variable** | `AZURE_CONTAINER_APP` | No | `ca-reposphere-api` | Deploy workflow |
 | **Variable** | `AZURE_STORAGE_ACCOUNT_NAME` | No | `repospherestore123` | Orphan sweep cron workflow |
 | **Variable** | `AZURE_STORAGE_CONTAINER` | No | `reposphere-blobs` | Orphan sweep cron workflow |
-| **Secret** | `ORPHAN_SWEEP_MONGODB_URI` | **Yes** | **[ACTION REQUIRED — PASTE SECRET]** Atlas URI (least-privilege user) | Orphan sweep cron workflow |
+| **Secret** | `ORPHAN_SWEEP_MONGODB_URI` | **Yes** | **[ACTION REQUIRED — PASTE SECRET]** Atlas URI for dedicated `reposphere-sweep` user | Orphan sweep cron workflow |
 
-### Reference Workflows (Deploy & Scheduled Orphan Sweep)
+### Orphan Sweep MongoDB Privileges (`ORPHAN_SWEEP_MONGODB_URI` Writes)
 
-```yaml
-# Deploy step (pins immutable 40-char commit SHA tag)
-jobs:
-  deploy:
-    environment: production
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - run: |
-          az containerapp update \
-            --name "${{ vars.AZURE_CONTAINER_APP }}" \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --image "ghcr.io/disha7-debug/vcs-backend:sha-${GITHUB_SHA}"
-```
+`npm run sweep:orphans` (`src/jobs/orphanSweep.ts`) **writes to MongoDB** when releasing expired push sessions (only `--dry-run` is read-only):
+- **Reads:** `repoblobs` (`find`), `pushsessions` (`find`)
+- **Writes** (via `sweepExpiredPushSessions` -> `releaseRepoStorageBytes`):
+  - `pushsessions`: `find` + `update` (sets `status: "released"` on expired `pending` sessions)
+  - `repositories`: `update` (decrements `sizeBytes`)
+  - `users`: `update` (decrements `counts.storageBytes`)
+
+Create a separate Atlas DB user **`reposphere-sweep`** under *Database Access -> Custom Roles* (supported on `M0`) with custom role `reposphereSweep` scoped solely to database `reposphere` and exact collection actions:
+- `repoblobs`: `find`
+- `pushsessions`: `find`, `update`
+- `repositories`: `update`
+- `users`: `update`
+
+*(Zero delete rights on any collection, and zero access to `commits`, `branches`, `issues`, `personalaccesstokens`, `refreshtokens`, `actiontokens`, or `auditlogs`.)*
+
+### Deploy Gate (`DEPLOY_ENABLED == 'true'`) & Reference Workflows
+
+`.github/workflows/docker-ghcr.yml` separates image publishing from deployment:
+- The `docker` job **always runs independently** on pushes to `main` (builds, checks hygiene, runs non-blocking Trivy summary, pushes `sha-<40-char-sha>` and convenience `:latest` to GHCR).
+- The `deploy` job runs **`needs: [docker]`** and is gated strictly by **`if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'`** targeting GitHub Environment **`production`**, so nothing deploys automatically until you set `DEPLOY_ENABLED=true`.
 
 ```yaml
 # Scheduled orphan sweep (runs on main; zero Azure storage keys)
@@ -338,7 +343,7 @@ jobs:
           node-version-file: ".nvmrc"
           cache: "npm"
       - run: npm ci
-      - uses: azure/login@v2
+      - uses: azure/login@v3.1.1
         with:
           client-id: ${{ vars.AZURE_SWEEP_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -378,11 +383,15 @@ Client (X) ──▶ Vercel Edge Proxy ──▶ Azure Container Apps Envoy ─�
 
 ---
 
-## 5. Cold-Start Handling
+## 5. Cold-Start Handling & Container Sizing (`argon2` Memory)
 
 - With `minReplicas: 0`, idle periods incur **~2–5s** cold wake on first request while Container Apps starts a micro-VM and connects to MongoDB Atlas (`ap-south-1`).
 - `/healthz` binds immediately (`200 {"status":"ok"}`), CLI retries transient 5xx/network hiccups via `withRetryBackoff`, and the frontend uses loading skeletons + Retry buttons.
 - Only switch `minReplicas` to `1` temporarily right before live demos (`az containerapp update --name ca-reposphere-api --resource-group reposphere-rg --min-replicas 1`), and return it to `0` immediately after.
+- **Container memory sizing (`argon2id`):** Password hashing/verification in `src/modules/auth/password.ts` uses `argon2id` with **`memoryCost: 19456` KiB (~19 MiB per concurrent hash/verify)** (`timeCost: 2`, `parallelism: 1`). Alongside baseline Node 26 + Mongoose RSS inside the initial `0.25 vCPU / 0.5 GiB` container, bursts of concurrent registrations or logins tighten memory headroom. Check working-set memory and container restart/OOM logs during the post-deploy smoke test (§8); if memory pressure or OOM kills appear, resize up to **`0.5 vCPU / 1.0 GiB`** as the fallback:
+  ```bash
+  az containerapp update --name "$AZ_APP" --resource-group "$AZ_RG" --cpu 0.5 --memory 1.0Gi
+  ```
 
 ---
 
@@ -477,6 +486,11 @@ for i in 1 2 3; do
     -w "commit-list#$i status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s\n" \
     "$LIVE_API/api/v1/repos/<your-username>/smoke-azure/commits?limit=20"
 done
+
+# 5. Check container memory usage after register / login (argon2 ~19 MiB/hash)
+az containerapp logs show --name "$AZ_APP" --resource-group "$AZ_RG" --tail 50
+# Also check Azure Portal -> ca-reposphere-api -> Monitoring -> Metrics -> Working Set Bytes;
+# upgrade to `--cpu 0.5 --memory 1.0Gi` if close to the 0.5 GiB cap.
 ```
 
 ### Cross-Region Latency Remediation Options (`eastasia` ACA <-> `ap-south-1` Mumbai Atlas)
