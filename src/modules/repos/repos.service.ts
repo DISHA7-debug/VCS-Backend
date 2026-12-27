@@ -314,9 +314,14 @@ export async function deleteRepositoryByDoc(
   const ownerId = extractObjectId(repo.owner);
   const reclaimedBytes = repo.sizeBytes ?? 0;
 
+  const hasAzureStorage =
+    process.env.STORAGE_PROVIDER === "azure" ||
+    Boolean(process.env.AZURE_STORAGE_CONNECTION_STRING) ||
+    Boolean(process.env.AZURE_STORAGE_ACCOUNT_NAME);
   if (
     storage ||
     process.env.S3_ENDPOINT ||
+    hasAzureStorage ||
     (process.env.NODE_ENV !== "test" && process.env.S3_BUCKET)
   ) {
     const provider = storage ?? createStorageProviderFromEnv();

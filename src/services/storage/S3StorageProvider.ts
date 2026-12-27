@@ -10,6 +10,7 @@ import {
   type S3ClientConfig,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { LIMITS } from "../../config/constants";
 import {
   assertValidBlobKey,
   assertValidListPrefix,
@@ -17,6 +18,7 @@ import {
   resolvePresignedExpiry,
   type PresignedGetOptions,
   type PresignedPutOptions,
+  type RequiredPutHeadersOptions,
   type StorageObjectHead,
   type StorageObjectSummary,
   type StorageProvider,
@@ -87,6 +89,7 @@ export function buildS3ClientConfig(config: S3StorageConfig): S3ClientConfig {
 }
 
 export class S3StorageProvider implements StorageProvider {
+  public readonly enforcesUploadChecksumOnPut = true;
   public readonly bucket: string;
   public readonly clientConfig: S3ClientConfig;
   private readonly client: S3ClientLike;
@@ -97,6 +100,15 @@ export class S3StorageProvider implements StorageProvider {
     this.clientConfig = buildS3ClientConfig(config);
     this.client = deps.client ?? new S3Client(this.clientConfig);
     this.signUrl = deps.signUrl ?? getSignedUrl;
+  }
+
+  getRequiredPutHeaders(options: RequiredPutHeadersOptions = {}): Record<string, string> {
+    return {
+      "Content-Type": options.contentType || "application/octet-stream",
+      ...(options.checksumSha256Base64
+        ? { "x-amz-checksum-sha256": options.checksumSha256Base64 }
+        : {}),
+    };
   }
 
   async put(
@@ -259,9 +271,13 @@ export class S3StorageProvider implements StorageProvider {
 
     if (
       options.contentLength !== undefined &&
-      (!Number.isInteger(options.contentLength) || options.contentLength < 0)
+      (!Number.isInteger(options.contentLength) ||
+        options.contentLength < 0 ||
+        options.contentLength > LIMITS.MAX_FILE_SIZE_BYTES)
     ) {
-      throw new Error("contentLength must be a non-negative integer");
+      throw new Error(
+        `contentLength must be an integer between 0 and ${LIMITS.MAX_FILE_SIZE_BYTES}`
+      );
     }
 
     return this.signUrl(

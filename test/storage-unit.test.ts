@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
+import type { TokenCredential } from "@azure/identity";
+import { BlobSASPermissions, SASProtocol, type BlobServiceClient } from "@azure/storage-blob";
 import {
   DeleteObjectCommand,
   DeleteObjectsCommand,
@@ -8,12 +10,15 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import {
+  AzureBlobStorageProvider,
   S3StorageProvider,
   assertValidBlobKey,
   assertValidRepoObjectsPrefix,
+  buildAzureBlobServiceUrl,
   buildBlobObjectKey,
   buildRepoObjectsPrefix,
   buildS3ClientConfig,
+  createStorageProviderFromEnv,
   resolvePresignedExpiry,
   type S3ClientLike,
   type SignUrlFn,
@@ -190,5 +195,190 @@ describe("Task 1.10 (Unit): StorageProvider key builder, expiry caps, and S3Stor
       { Key: k1 },
       { Key: k2 },
     ]);
+  });
+
+  it("issues User Delegation SAS with Managed Identity / DefaultAzureCredential, enforces <=600s HTTPS-only rules, and selects providers via STORAGE_PROVIDER", async () => {
+    const key = buildBlobObjectKey(VALID_REPO_ID, VALID_HASH);
+    const existsMock = vi.fn().mockResolvedValue(false);
+    const createIfNotExistsMock = vi.fn().mockResolvedValue({ succeeded: true });
+    const getPropertiesMock = vi
+      .fn()
+      .mockResolvedValue({ contentLength: 12, contentType: "text/plain" });
+    const blobUrl = `https://reposphereprod.blob.core.windows.net/reposphere-blobs/${key}`;
+
+    const getDelegationKeyMock = vi.fn().mockImplementation(async () => ({
+      signedObjectId: "00000000-0000-0000-0000-000000000001",
+      signedTenantId: "00000000-0000-0000-0000-000000000002",
+      signedStartsOn: new Date(Date.now() - 60_000),
+      signedExpiresOn: new Date(Date.now() + 60 * 60_000),
+      signedService: "b",
+      signedVersion: "2024-11-04",
+      value: Buffer.from("unit-test-delegation-hmac-secret").toString("base64"),
+    }));
+
+    const mockServiceClient = {
+      accountName: "reposphereprod",
+      getUserDelegationKey: getDelegationKeyMock,
+      getContainerClient: vi.fn().mockReturnValue({
+        url: "https://reposphereprod.blob.core.windows.net/reposphere-blobs",
+        exists: existsMock,
+        createIfNotExists: createIfNotExistsMock,
+        getBlockBlobClient: vi.fn().mockReturnValue({
+          url: blobUrl,
+          getProperties: getPropertiesMock,
+        }),
+      }),
+    } as unknown as BlobServiceClient;
+
+    const generateSasSpy = vi.fn(
+      (vals: {
+        blobName?: string;
+        permissions?: BlobSASPermissions;
+        protocol?: SASProtocol;
+        contentDisposition?: string;
+      }) =>
+        ({
+          toString: () =>
+            `blob=${vals.blobName ?? ""}&sp=${vals.permissions?.toString() ?? ""}&spr=${vals.protocol ?? ""}${vals.contentDisposition ? `&rscd=${encodeURIComponent(vals.contentDisposition)}` : ""}`,
+        }) as ReturnType<typeof import("@azure/storage-blob").generateBlobSASQueryParameters>
+    );
+
+    const azureProvider = new AzureBlobStorageProvider(
+      {
+        accountName: "reposphereprod",
+        containerName: "reposphere-blobs",
+      },
+      {
+        serviceClient: mockServiceClient,
+        generateSas:
+          generateSasSpy as unknown as typeof import("@azure/storage-blob").generateBlobSASQueryParameters,
+        isProduction: true,
+      }
+    );
+
+    expect(azureProvider.enforcesUploadChecksumOnPut).toBe(false);
+    expect(azureProvider.maxPresignedUrlTtlSeconds).toBe(300);
+    expect(azureProvider.getRequiredPutHeaders()).toEqual({
+      "Content-Type": "application/octet-stream",
+      "x-ms-blob-type": "BlockBlob",
+    });
+
+    const putUrl = await azureProvider.getPresignedPutUrl(key, {
+      expiresInSeconds: 300,
+      contentLength: 12,
+      contentType: "application/octet-stream",
+    });
+    expect(putUrl).toContain(`blob=${key}`);
+    expect(putUrl).toContain("sp=w");
+    expect(putUrl).not.toContain("sp=cw");
+    expect(putUrl).toContain("spr=https");
+
+    // Concurrent & subsequent SAS calls reuse cached UserDelegationKey without calling Entra again
+    const [getUrl] = await Promise.all([
+      azureProvider.getPresignedGetUrl(key, {
+        expiresInSeconds: 120,
+        responseContentDisposition: 'attachment; filename="blob.bin"',
+      }),
+      azureProvider.getPresignedPutUrl(key),
+    ]);
+    expect(getUrl).toContain(`blob=${key}`);
+    expect(getUrl).toContain("sp=r");
+    expect(getUrl).toContain("spr=https");
+    expect(getUrl).toContain("rscd=attachment");
+    expect(getDelegationKeyMock).toHaveBeenCalledTimes(1);
+
+    // Near-expiry key (< 5m buffer remaining) refreshes once before issuing new SAS
+    const expiringProvider = new AzureBlobStorageProvider(
+      { accountName: "reposphereprod", containerName: "reposphere-blobs" },
+      {
+        serviceClient: mockServiceClient,
+        generateSas:
+          generateSasSpy as unknown as typeof import("@azure/storage-blob").generateBlobSASQueryParameters,
+        isProduction: true,
+      }
+    );
+    getDelegationKeyMock.mockClear();
+    getDelegationKeyMock.mockResolvedValueOnce({
+      signedObjectId: "00000000-0000-0000-0000-000000000001",
+      signedTenantId: "00000000-0000-0000-0000-000000000002",
+      signedStartsOn: new Date(Date.now() - 55 * 60_000),
+      signedExpiresOn: new Date(Date.now() + 90_000), // < 5m refresh buffer
+      signedService: "b",
+      signedVersion: "2024-11-04",
+      value: Buffer.from("unit-test-delegation-hmac-secret").toString("base64"),
+    });
+    await expiringProvider.getPresignedPutUrl(key, { expiresInSeconds: 60 });
+    await expiringProvider.getPresignedPutUrl(key, { expiresInSeconds: 180 });
+    expect(getDelegationKeyMock).toHaveBeenCalledTimes(2);
+
+    // Container must be created Private without public access modifier
+    expect(createIfNotExistsMock).toHaveBeenCalledWith();
+
+    // Expiry > 300s and out-of-range contentLength must reject cleanly
+    await expect(
+      azureProvider.getPresignedPutUrl(key, { expiresInSeconds: 301 })
+    ).rejects.toThrow();
+    await expect(
+      azureProvider.getPresignedGetUrl(key, { expiresInSeconds: 301 })
+    ).rejects.toThrow();
+    await expect(
+      azureProvider.getPresignedPutUrl(key, { contentLength: 60 * 1024 * 1024 })
+    ).rejects.toThrow();
+
+    // Production rejects connection-string mode; local emulator rejects non-local hosts
+    expect(
+      () =>
+        new AzureBlobStorageProvider(
+          {
+            containerName: "reposphere-blobs",
+            connectionString: "UseDevelopmentStorage=true",
+          },
+          { isProduction: true }
+        )
+    ).toThrow(/disallowed in production/i);
+
+    expect(
+      () =>
+        new AzureBlobStorageProvider(
+          {
+            containerName: "reposphere-blobs",
+            connectionString:
+              "DefaultEndpointsProtocol=https;AccountName=prodacct;AccountKey=not-a-real-key-placeholder;EndpointSuffix=core.windows.net",
+          },
+          { isProduction: false }
+        )
+    ).toThrow(/local Azurite/i);
+
+    expect(buildAzureBlobServiceUrl("RepoSphereProd")).toBe(
+      "https://reposphereprod.blob.core.windows.net"
+    );
+
+    // Factory selection across minio | s3 | r2 | azure (using explicit credential for DI)
+    const r2Provider = createStorageProviderFromEnv({
+      STORAGE_PROVIDER: "r2",
+      S3_BUCKET: "r2-bucket",
+      S3_REGION: "auto",
+      S3_ENDPOINT: "https://acct.r2.cloudflarestorage.com",
+      AWS_ACCESS_KEY_ID: "r2-key",
+      AWS_SECRET_ACCESS_KEY: "r2-secret",
+    });
+    expect(r2Provider).toBeInstanceOf(S3StorageProvider);
+    expect((r2Provider as S3StorageProvider).clientConfig.endpoint).toBe(
+      "https://acct.r2.cloudflarestorage.com"
+    );
+
+    const azureFromEnv = createStorageProviderFromEnv({
+      STORAGE_PROVIDER: "azure",
+      AZURE_STORAGE_CONTAINER: "reposphere-local",
+      AZURE_STORAGE_CONNECTION_STRING: "UseDevelopmentStorage=true",
+    });
+    expect(azureFromEnv).toBeInstanceOf(AzureBlobStorageProvider);
+
+    const fakeCred = { getToken: vi.fn() } as unknown as TokenCredential;
+    const miProvider = new AzureBlobStorageProvider(
+      { accountName: "studentacct", containerName: "reposphere-blobs" },
+      { credential: fakeCred, isProduction: true }
+    );
+    expect(miProvider.authMode).toBe("user-delegation");
   });
 });

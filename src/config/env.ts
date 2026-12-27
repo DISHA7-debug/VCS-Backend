@@ -6,7 +6,147 @@ const emptyToUndefined = (val: unknown): unknown =>
 const optionalString = () => z.preprocess(emptyToUndefined, z.string().min(1).optional());
 const optionalUrl = () => z.preprocess(emptyToUndefined, z.string().url().optional());
 
-export const envSchema = z.object({
+export const STORAGE_PROVIDERS = ["minio", "s3", "r2", "azure"] as const;
+export type StorageProviderType = (typeof STORAGE_PROVIDERS)[number];
+
+export function resolveStorageProviderType(
+  rawEnv: Record<string, string | undefined> = process.env
+): StorageProviderType {
+  const explicit = rawEnv.STORAGE_PROVIDER?.trim().toLowerCase();
+  if (explicit) {
+    if ((STORAGE_PROVIDERS as readonly string[]).includes(explicit)) {
+      return explicit as StorageProviderType;
+    }
+    throw new Error(
+      `Invalid STORAGE_PROVIDER '${rawEnv.STORAGE_PROVIDER}': expected one of ${STORAGE_PROVIDERS.join(", ")}`
+    );
+  }
+  if (rawEnv.S3_ENDPOINT?.trim()) {
+    return "minio";
+  }
+  if (rawEnv.AZURE_STORAGE_CONNECTION_STRING?.trim() || rawEnv.AZURE_STORAGE_ACCOUNT_NAME?.trim()) {
+    return "azure";
+  }
+  return "s3";
+}
+
+export const storageEnvFields = {
+  STORAGE_PROVIDER: z.preprocess(emptyToUndefined, z.enum(STORAGE_PROVIDERS).optional()),
+
+  S3_BUCKET: optionalString(),
+  S3_REGION: optionalString(),
+  S3_ENDPOINT: optionalUrl(),
+  AWS_ACCESS_KEY_ID: optionalString(),
+  AWS_SECRET_ACCESS_KEY: optionalString(),
+
+  AZURE_STORAGE_ACCOUNT_NAME: optionalString(),
+  AZURE_STORAGE_CONTAINER: optionalString(),
+  AZURE_STORAGE_CONNECTION_STRING: optionalString(),
+  AZURE_STORAGE_ENDPOINT: optionalUrl(),
+};
+
+export function validateStorageEnvFields(
+  data: {
+    NODE_ENV?: string;
+    STORAGE_PROVIDER?: StorageProviderType;
+    S3_BUCKET?: string;
+    S3_REGION?: string;
+    S3_ENDPOINT?: string;
+    AWS_ACCESS_KEY_ID?: string;
+    AWS_SECRET_ACCESS_KEY?: string;
+    AZURE_STORAGE_ACCOUNT_NAME?: string;
+    AZURE_STORAGE_CONTAINER?: string;
+    AZURE_STORAGE_CONNECTION_STRING?: string;
+    AZURE_STORAGE_ENDPOINT?: string;
+  },
+  ctx: z.RefinementCtx
+): StorageProviderType {
+  const provider: StorageProviderType =
+    data.STORAGE_PROVIDER ??
+    (data.S3_ENDPOINT
+      ? "minio"
+      : data.AZURE_STORAGE_CONNECTION_STRING || data.AZURE_STORAGE_ACCOUNT_NAME
+        ? "azure"
+        : "s3");
+
+  if (provider === "azure") {
+    if (!data.AZURE_STORAGE_CONTAINER) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["AZURE_STORAGE_CONTAINER"],
+        message: "AZURE_STORAGE_CONTAINER is required when STORAGE_PROVIDER=azure",
+      });
+    }
+    if (data.NODE_ENV === "production") {
+      if (data.AZURE_STORAGE_CONNECTION_STRING) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["AZURE_STORAGE_CONNECTION_STRING"],
+          message:
+            "AZURE_STORAGE_CONNECTION_STRING is allowed only for local Azurite dev/test; use AZURE_STORAGE_ACCOUNT_NAME + Managed Identity in production",
+        });
+      }
+      if (!data.AZURE_STORAGE_ACCOUNT_NAME) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["AZURE_STORAGE_ACCOUNT_NAME"],
+          message:
+            "AZURE_STORAGE_ACCOUNT_NAME is required in production when STORAGE_PROVIDER=azure",
+        });
+      }
+    } else if (!data.AZURE_STORAGE_CONNECTION_STRING && !data.AZURE_STORAGE_ACCOUNT_NAME) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["AZURE_STORAGE_ACCOUNT_NAME"],
+        message:
+          "Set AZURE_STORAGE_CONNECTION_STRING (for Azurite) or AZURE_STORAGE_ACCOUNT_NAME when STORAGE_PROVIDER=azure",
+      });
+    }
+    return provider;
+  }
+
+  if (!data.S3_BUCKET) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["S3_BUCKET"],
+      message: `S3_BUCKET is required when STORAGE_PROVIDER=${provider}`,
+    });
+  }
+  if (!data.S3_REGION) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["S3_REGION"],
+      message: `S3_REGION is required when STORAGE_PROVIDER=${provider}`,
+    });
+  }
+  if (provider === "minio" && !data.S3_ENDPOINT) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["S3_ENDPOINT"],
+      message: "S3_ENDPOINT is required when STORAGE_PROVIDER=minio",
+    });
+  }
+  if (provider === "r2") {
+    if (!data.S3_ENDPOINT) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["S3_ENDPOINT"],
+        message: "S3_ENDPOINT is required when STORAGE_PROVIDER=r2",
+      });
+    }
+    if (!data.AWS_ACCESS_KEY_ID || !data.AWS_SECRET_ACCESS_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["AWS_ACCESS_KEY_ID"],
+        message:
+          "AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are required when STORAGE_PROVIDER=r2",
+      });
+    }
+  }
+  return provider;
+}
+
+const rawEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3002),
 
@@ -45,11 +185,7 @@ export const envSchema = z.object({
       return parsed.value;
     }),
 
-  S3_BUCKET: z.string({ error: "S3_BUCKET is required" }).min(1, "S3_BUCKET is required"),
-  S3_REGION: z.string({ error: "S3_REGION is required" }).min(1, "S3_REGION is required"),
-  S3_ENDPOINT: optionalUrl(),
-  AWS_ACCESS_KEY_ID: optionalString(),
-  AWS_SECRET_ACCESS_KEY: optionalString(),
+  ...storageEnvFields,
 
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
 
@@ -79,6 +215,20 @@ export const envSchema = z.object({
     .positive()
     .default(500 * 1024 * 1024),
 });
+
+export const envSchema = rawEnvSchema
+  .superRefine((data, ctx) => {
+    validateStorageEnvFields(data, ctx);
+  })
+  .transform((data) => ({
+    ...data,
+    STORAGE_PROVIDER: (data.STORAGE_PROVIDER ??
+      (data.S3_ENDPOINT
+        ? "minio"
+        : data.AZURE_STORAGE_CONNECTION_STRING || data.AZURE_STORAGE_ACCOUNT_NAME
+          ? "azure"
+          : "s3")) as StorageProviderType,
+  }));
 
 export type Env = z.infer<typeof envSchema>;
 export type TrustProxySetting = boolean | number | string;

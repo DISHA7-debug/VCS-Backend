@@ -60,7 +60,7 @@ Security is treated as a feature with tests, not a checklist at the end. This do
 ### 5.4 Repository content safety
 - **Never render repository files as HTML.** Display as escaped text or via a syntax highlighter that escapes; inline text blobs return JSON (`application/json`) or `Content-Type: text/plain; charset=utf-8` on `?raw=1`, always with `X-Content-Type-Options: nosniff`. Serve downloads with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
 - **Path traversal:** validate every path in trees on the server and in the CLI (see hashing spec); on checkout/pull, resolve the target path and verify it stays inside the working directory; never follow symlinks outside it.
-- **Size and count limits:** enforce at init (declared sizes), at presign (content-length constraints where supported) and at finalize (HEAD size check).
+- **Size and count limits:** enforce at init (declared sizes), at presign (`contentLength` bounds check and S3 signed `ContentLength`), and at finalize (`HEAD` size check + bounded stream-back SHA-256 verification on providers without upload SHA-256 enforcement such as Azure Blob, immediately deleting mismatched/oversized objects and releasing quota).
 - Do not execute or interpret uploaded content on the server.
 - Markdown rendering (README, issues, comments) must be sanitized (for example DOMPurify) and links get `rel="noopener noreferrer"`.
 
@@ -78,8 +78,11 @@ Security is treated as a feature with tests, not a checklist at the end. This do
 - Pin GitHub Actions to versions or SHAs; minimal `permissions:` on workflows.
 - Docker images: official slim base, run as non-root, no secrets baked in.
 
-### 5.7 AWS S3 and IAM
+### 5.7 Cloud Object Storage (`S3` / `R2` / `Azure Blob`) & Least Privilege
 
+All storage backends share strict server-side key derivation (`repos/<repoId>/objects/<sha256>` after validating both ObjectId and SHA-256 format), short-lived upload/download URLs capped at `<= 600s` (`10m`), private bucket/container defaults (zero anonymous access), and minimal CORS rules restricted to `APP_URL` only if browser direct transfers are enabled (the CLI does not need storage CORS).
+
+#### AWS S3 / Cloudflare R2
 Bucket settings: Block Public Access (all four) ON; default encryption SSE-S3 (or SSE-KMS); versioning optional; no public ACLs; access logging optional.
 
 Least-privilege IAM policy for the application identity (replace `BUCKET`):
@@ -105,11 +108,13 @@ Least-privilege IAM policy for the application identity (replace `BUCKET`):
 }
 ```
 
-Account hygiene: MFA on the root user; no root access keys; a billing budget alert; separate IAM user or role per environment.
+#### Azure Blob Storage (`STORAGE_PROVIDER=azure`)
+- Storage Account: **Allow Blob anonymous access = Disabled**, minimum TLS 1.2, HTTPS-only traffic (`SASProtocol.Https`), and shared key access disabled once Managed Identity is verified.
+- Production authentication uses **Managed Identity (`DefaultAzureCredential`)** with **`Storage Blob Delegator`** on the storage account (to request User Delegation Keys) + **`Storage Blob Data Contributor`** scoped to the dedicated private container — **no storage account keys or connection strings in production** (env validation rejects `AZURE_STORAGE_CONNECTION_STRING` when `NODE_ENV=production`). The User Delegation Key is cached and refreshed 5 minutes before expiry (never one request per URL).
+- Upload SAS tokens are single-blob scoped (`sr=b`), grant `w` (write-only) permissions, and expire within `<= 300s`; download SAS tokens are single-blob scoped (`sr=b`), grant `r` (read-only) permissions, and expire within `<= 300s`.
+- **Upload size trade-off (explicit):** Unlike S3/R2 signed `ContentLength` + `x-amz-checksum-sha256`, Azure SAS signatures cannot enforce max `Content-Length` or payload SHA-256 on `Put Blob` (`Content-MD5` / `x-ms-content-crc64` only). Consequently, `push/init` caps exposure via `MAX_PENDING_PUSH_SESSIONS_PER_USER` and per-user `pushInit` rate limits, `push/finalize` verifies exact length via `HEAD` and streams new blobs back within bounded size limits to verify SHA-256 (deleting oversize/mismatched blobs, releasing reserved quota, and logging/counting `reposphere_blob_oversize_rejections_total`), and the scheduled orphan sweep removes any abandoned objects after the grace period.
 
-Presigned URLs: expiry 10 minutes or less; issued only after authorization for that exact repo and hash set; keys are always built server-side as `repos/<repoId>/objects/<hash>` after validating the hash format (`^[a-f0-9]{64}$`), never from raw client paths.
-
-If the browser ever uploads directly, add a minimal bucket CORS rule restricted to your app origin and the needed methods only. The CLI does not need CORS.
+Account hygiene: MFA on root/admin accounts; no root access keys; billing budget alerts; separate identities per service/environment.
 
 ### 5.8 Database and infrastructure
 - MongoDB user with least privilege (readWrite on the app database only). Strong generated password.

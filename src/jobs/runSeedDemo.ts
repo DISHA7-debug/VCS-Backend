@@ -1,18 +1,20 @@
 import "dotenv/config";
 import mongoose from "mongoose";
 import { z } from "zod";
+import { storageEnvFields, validateStorageEnvFields } from "../config/env";
 import { logger } from "../config/logger";
 import { assertSeedAllowed, runSeedDemo } from "./seedDemo";
 
-const seedEnvSchema = z.object({
-  MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
-  JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET (min 32 chars) is required"),
-  S3_BUCKET: z.string().min(1, "S3_BUCKET is required"),
-  S3_REGION: z.string().min(1).default("us-east-1"),
-  S3_ENDPOINT: z.string().url().optional(),
-  AWS_ACCESS_KEY_ID: z.string().optional(),
-  AWS_SECRET_ACCESS_KEY: z.string().optional(),
-});
+const seedEnvSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
+    JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET (min 32 chars) is required"),
+    ...storageEnvFields,
+  })
+  .superRefine((data, ctx) => {
+    validateStorageEnvFields(data, ctx);
+  });
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);

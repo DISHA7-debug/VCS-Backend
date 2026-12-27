@@ -33,9 +33,17 @@ export interface StorageObjectSummary {
   lastModified?: Date;
 }
 
+export interface RequiredPutHeadersOptions {
+  contentType?: string;
+  checksumSha256Base64?: string;
+}
+
 export interface StorageProvider {
+  readonly enforcesUploadChecksumOnPut?: boolean;
+  readonly maxPresignedUrlTtlSeconds?: number;
   put(key: string, body: Buffer | Uint8Array | string, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
+  getStream?(key: string): Promise<NodeJS.ReadableStream | null>;
   head(key: string): Promise<StorageObjectHead | null>;
   delete(key: string): Promise<void>;
   listKeys(prefix: string): Promise<string[]>;
@@ -43,6 +51,7 @@ export interface StorageProvider {
   deletePrefix(prefix: string): Promise<number>;
   getPresignedPutUrl(key: string, options?: PresignedPutOptions): Promise<string>;
   getPresignedGetUrl(key: string, options?: PresignedGetOptions): Promise<string>;
+  getRequiredPutHeaders?(options?: RequiredPutHeadersOptions): Record<string, string>;
 }
 
 /**
@@ -101,18 +110,21 @@ export function assertValidBlobKey(key: string): string {
   return key;
 }
 
-export function resolvePresignedExpiry(expiresInSeconds?: number): number {
+export function resolvePresignedExpiry(
+  expiresInSeconds?: number,
+  maxTtlSeconds: number = LIMITS.PRESIGNED_URL_TTL_SECONDS
+): number {
   if (expiresInSeconds === undefined) {
-    return LIMITS.PRESIGNED_URL_TTL_SECONDS;
+    return maxTtlSeconds;
   }
   if (
     !Number.isInteger(expiresInSeconds) ||
     expiresInSeconds <= 0 ||
-    expiresInSeconds > LIMITS.PRESIGNED_URL_TTL_SECONDS
+    expiresInSeconds > maxTtlSeconds
   ) {
     throw ApiError.badRequest(
       "INVALID_PRESIGN_EXPIRY",
-      `Presigned URL expiry must be an integer between 1 and ${LIMITS.PRESIGNED_URL_TTL_SECONDS} seconds`
+      `Presigned URL expiry must be an integer between 1 and ${maxTtlSeconds} seconds`
     );
   }
   return expiresInSeconds;

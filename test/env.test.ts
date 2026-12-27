@@ -36,6 +36,67 @@ describe("src/config/env", () => {
     expect(parsed.TRUST_PROXY).toBe(false);
     expect(parsed.GITHUB_CLIENT_ID).toBeUndefined();
     expect(parsed.S3_BUCKET).toBe("reposphere-local");
+    expect(parsed.STORAGE_PROVIDER).toBe("minio");
+  });
+
+  it("validates STORAGE_PROVIDER=minio|s3|r2|azure conditional requirements", () => {
+    // s3 requires S3_BUCKET & S3_REGION without S3_ENDPOINT
+    const s3Parsed = parseEnv({
+      ...VALID_BASE_ENV,
+      STORAGE_PROVIDER: "s3",
+      S3_ENDPOINT: "",
+    });
+    expect(s3Parsed.STORAGE_PROVIDER).toBe("s3");
+
+    // r2 requires S3_ENDPOINT and access keys
+    const r2Parsed = parseEnv({
+      ...VALID_BASE_ENV,
+      STORAGE_PROVIDER: "r2",
+      S3_REGION: "auto",
+      S3_ENDPOINT: "https://account123.r2.cloudflarestorage.com",
+    });
+    expect(r2Parsed.STORAGE_PROVIDER).toBe("r2");
+
+    expect(() => parseEnv({ ...VALID_BASE_ENV, STORAGE_PROVIDER: "r2", S3_ENDPOINT: "" })).toThrow(
+      /S3_ENDPOINT/
+    );
+
+    // azure rejects connection string in production and requires Managed Identity account + container
+    const azureDev = parseEnv({
+      ...VALID_BASE_ENV,
+      STORAGE_PROVIDER: "azure",
+      AZURE_STORAGE_CONTAINER: "reposphere-local",
+      AZURE_STORAGE_CONNECTION_STRING: "UseDevelopmentStorage=true",
+      S3_BUCKET: "",
+      S3_ENDPOINT: "",
+    });
+    expect(azureDev.STORAGE_PROVIDER).toBe("azure");
+
+    const azureProd = parseEnv({
+      ...VALID_BASE_ENV,
+      NODE_ENV: "production",
+      STORAGE_PROVIDER: "azure",
+      AZURE_STORAGE_ACCOUNT_NAME: "reposphereprod",
+      AZURE_STORAGE_CONTAINER: "reposphere-blobs",
+      S3_BUCKET: "",
+      S3_ENDPOINT: "",
+    });
+    expect(azureProd.STORAGE_PROVIDER).toBe("azure");
+
+    expect(() =>
+      parseEnv({
+        ...VALID_BASE_ENV,
+        NODE_ENV: "production",
+        STORAGE_PROVIDER: "azure",
+        AZURE_STORAGE_ACCOUNT_NAME: "reposphereprod",
+        AZURE_STORAGE_CONTAINER: "reposphere-blobs",
+        AZURE_STORAGE_CONNECTION_STRING: "UseDevelopmentStorage=true",
+      })
+    ).toThrow(/AZURE_STORAGE_CONNECTION_STRING/);
+
+    expect(() => parseEnv({ ...VALID_BASE_ENV, STORAGE_PROVIDER: "gcs" })).toThrow(
+      /STORAGE_PROVIDER/
+    );
   });
 
   it("parses TRUST_PROXY defaults, hop counts, and named subnets while rejecting permissive true", () => {
