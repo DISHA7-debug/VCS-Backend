@@ -1,83 +1,69 @@
 # RepoSphere Azure Deployment Plan (Azure for Students)
 
-> **Status:** Architecture & runbook plan only — no infrastructure has been provisioned and no secrets are stored in this repository.
-> **Constraint:** Designed specifically for an **Azure for Students** subscription (\$100 credit, no credit card, policy-restricted regions/quotas) while keeping **Cloudflare R2** (`STORAGE_PROVIDER=r2`) and **AWS S3** (`STORAGE_PROVIDER=s3`) as drop-in fallbacks behind `StorageProvider`.
+> **Status:** Feasibility test passed (`Storage Account` + private container + `Container Apps` environment + quickstart app succeeded in your tested region; test resources deleted to preserve student credit). **Nothing is provisioned or deployed by this document**, and **zero secrets live in this repository**.
 
 ---
 
-## 1. Target Architecture
+## 1. Confirmed Target Architecture
 
 ```
                          Browser / CLI
                                │
                                ▼
-              Vercel Edge (Frontend + /api/v1 rewrite proxy)
+       Vercel Edge (Frontend + /api/v1/* same-origin rewrite proxy)
                                │
                                ▼
-        Azure Container Apps Envoy Ingress (Consumption, HTTPS)
+       Azure Container Apps Envoy Ingress (Consumption, HTTPS, scale-to-zero)
                                │
                                ▼
-          RepoSphere API Container (ghcr.io/disha7-debug/vcs-backend)
-          Non-root UID 1000, scale-to-zero (min-replicas 0)
-           │                                       │
-           │ System-Assigned                       │ SRV + TLS
-           │ Managed Identity                      ▼
-           │ (DefaultAzureCredential)        MongoDB Atlas (M0 Free)
-           │
-           ▼
-   Azure Blob Storage (Private Container, User Delegation SAS <= 600s)
-   ▲
-   │  Direct client PUT / GET via short-lived SAS URL (blobs bypass API & Vercel)
-   └──── Browser / CLI
+       RepoSphere API (ghcr.io/disha7-debug/vcs-backend, non-root UID 1000)
+          │                                       │
+          │ System-Assigned                       │ SRV + TLS
+          │ Managed Identity                      ▼
+          │ (DefaultAzureCredential)        MongoDB Atlas (M0 Free)
+          │                                       ▲
+          ▼                                       │ Scheduled Cron (OIDC + Secret)
+   Azure Blob Storage (Private, User Delegation SAS <= 600s) ◀── GitHub Actions Orphan Sweep
+          ▲
+          │ Direct client PUT / GET via SAS URL (objects bypass API & Vercel)
+          └──── Browser / CLI
 ```
 
-### Key Choices
-- **Compute:** **Azure Container Apps (Consumption plan)** with `min-replicas 0` (scales to zero when idle) and `max-replicas 1` initially so student credit is never burned when nobody is browsing.
-- **Registry:** **GitHub Container Registry (`ghcr.io`)** published by `.github/workflows/docker-ghcr.yml` on `main` as a **public** package — eliminates Azure Container Registry (~\$5/month Basic SKU).
-- **Object Storage:** **Azure Blob Storage** (Standard LRS, Hot tier, **Private** container, anonymous access disabled). The API uses its **System-Assigned Managed Identity** (`DefaultAzureCredential`) with the **Storage Blob Data Contributor** role to mint short-lived **User Delegation SAS** URLs (`<= 600s`). **Zero storage account keys or connection strings** exist in production environment variables.
-- **CI/CD Auth:** **GitHub Actions OIDC (`azure/login@v2`)** backed by a Microsoft Entra **Federated Identity Credential** scoped strictly to `DISHA7-debug/VCS-Backend` branch `main` — zero long-lived `AZURE_CREDENTIALS` client secrets in GitHub Secrets.
-- **Monitoring:** Minimal **Log Analytics workspace** linked to Container Apps with a `0.1 GB/day` daily cap and 30-day retention (well inside the 5 GB/month free allowance).
-- **Deferred until Phase 4 / post-demo traffic:** Managed Redis (`express-rate-limit` runs single-instance in-memory safely while `max-replicas 1`), background worker containers (`npm run sweep:orphans` runs on demand or via scheduled GitHub Action / Container Apps Job), and Azure DNS/Front Door.
+- **API Compute:** **Azure Container Apps** (Consumption plan, **`minReplicas: 0`** by default, `maxReplicas: 1`). Public GHCR image from `.github/workflows/docker-ghcr.yml` (avoids Azure Container Registry charges).
+- **Object Storage:** **Azure Blob Storage** (`Standard_LRS`, Hot, private container, `STORAGE_PROVIDER=azure`). System-Assigned Managed Identity uses `DefaultAzureCredential` to mint **User Delegation SAS** URLs (`<= 600s`). **Cloudflare R2** (`STORAGE_PROVIDER=r2`) and **MinIO** (`STORAGE_PROVIDER=minio`) remain fully supported drop-in providers.
+- **Database:** **MongoDB Atlas `M0`** (TLS SRV, dedicated least-privilege database user).
+- **Frontend & Proxy:** **Vercel** hosting the React SPA with a same-origin `/api/v1/:path*` rewrite pointing at the Container Apps FQDN.
+- **Transactional Email:** **Brevo** SMTP relay (`SMTP_URL` + `SES_FROM`).
+- **Maintenance Worker (Orphan Sweep):** **GitHub Actions scheduled workflow** (`npm run sweep:orphans`) using Azure OIDC + Atlas secret so no always-on worker container consumes credit.
 
 ---
 
-## 2. Exact Portal Steps & `az` CLI Commands
+## 2. Azure Cloud Shell / Portal Provisioning Commands
 
-### 2.1 Choose an Allowed Region (Student Policy Check First)
-Azure for Students subscriptions typically restrict deployments to a small set of policy-allowed regions per account. Check yours before creating anything:
+Open **Azure Portal -> Cloud Shell (Bash)** (already authenticated to your subscription) and set your tested region and resource names once:
 
 ```bash
-az login
-
-# 1. Confirm active subscription is "Azure for Students"
+# Confirm Azure for Students subscription and Container Apps CLI extension
 az account show --query "{name:name, id:id, state:state}" -o table
+az extension add --name containerapp --upgrade
 
-# 2. Check allowed locations from subscription policy assignments (or Resource Providers)
-az policy assignment list --query "[].parameters.listOfAllowedLocations.value" -o json
-az provider register --namespace Microsoft.App --wait
-az provider register --namespace Microsoft.OperationalInsights --wait
-az provider register --namespace Microsoft.Storage --wait
-```
-
-Pick one allowed region that supports Container Apps (commonly `eastus`, `westus2`, `centralus`, `westeurope`, `southeastasia`, or `centralindia`) and export it for the remaining commands:
-
-```bash
-export AZ_REGION="<allowed-region>"          # e.g. centralindia or eastus
+# Replace <your-tested-region> with the exact region that passed your feasibility test
+export AZ_REGION="<your-tested-region>"
 export AZ_RG="rg-reposphere-prod"
-export AZ_STORAGE="streposphere<unique>"     # 3-24 lowercase alphanumeric chars, globally unique
+# Storage account names must be 3-24 lowercase alphanumeric chars and globally unique
+export AZ_STORAGE="streposphere<unique>"
 export AZ_CONTAINER="reposphere-blobs"
 export AZ_LOGS="law-reposphere-prod"
 export AZ_ENV="cae-reposphere-prod"
 export AZ_APP="ca-reposphere-api"
+
+# Your frontend URLs (update Vercel URL after Vercel deployment if needed)
+export APP_ORIGIN="https://<your-frontend>.vercel.app"
 ```
 
 ---
 
-### 2.2 Private Azure Blob Storage + CORS
-
-**Portal path:** *Storage accounts -> Create -> Basics (Standard / LRS) -> Advanced: uncheck "Allow enabling anonymous access on individual containers" -> Networking: Public access from all networks (SAS URLs still govern every object) -> Data protection: keep soft-delete short (1–7 days) -> Review + Create -> Containers -> `+ Container` (`reposphere-blobs`, Anonymous access level: **Private**) -> Resource sharing (CORS) -> Blob service*.
-
-**Equivalent `az` CLI:**
+### 2.1 Resource Group, Storage Account, Private Container, and CORS
 
 ```bash
 az group create --name "$AZ_RG" --location "$AZ_REGION"
@@ -92,32 +78,32 @@ az storage account create \
   --allow-blob-public-access false \
   --https-only true
 
-# Create private container (use --auth-mode login via Azure AD)
 az storage container create \
   --name "$AZ_CONTAINER" \
   --account-name "$AZ_STORAGE" \
   --auth-mode login \
   --public-access off
 
-# Browser direct-to-blob downloads/uploads require CORS on the Blob service
+# Direct browser uploads/downloads via SAS require CORS on the Blob service
 az storage cors add \
   --services b \
   --methods GET HEAD PUT \
-  --origins "https://app.<your-domain>" "https://<your-vercel-app>.vercel.app" \
+  --origins "$APP_ORIGIN" \
   --allowed-headers "content-type,x-ms-blob-type,x-ms-version" \
   --exposed-headers "content-length,etag,content-type" \
   --max-age 3600 \
   --account-name "$AZ_STORAGE"
 ```
 
-> **Note:** Once Managed Identity RBAC (`Storage Blob Data Contributor`) is verified end-to-end, you may optionally set `--allow-shared-key-access false` on the storage account to disable account-key access entirely at the Azure control plane.
+> **Portal equivalent:** *Storage accounts -> Create (`Standard`, `LRS`, disallow anonymous access) -> Containers -> `+ Container` (`reposphere-blobs`, Anonymous access: **Private**) -> Resource sharing (CORS) -> Blob service*.
 
 ---
 
-### 2.3 Minimal Log Analytics + Container Apps Environment + App (with Managed Identity)
+### 2.2 Minimal Log Analytics & Container Apps Environment
+
+Keep Log Analytics minimal (**`0.1 GB/day` cap**, **30-day retention**, well inside Azure's 5 GB/month free ingestion allowance):
 
 ```bash
-# 1. Minimal Log Analytics workspace (30-day retention, 0.1 GB/day cap to stay free)
 az monitor log-analytics workspace create \
   --resource-group "$AZ_RG" \
   --workspace-name "$AZ_LOGS" \
@@ -125,10 +111,11 @@ az monitor log-analytics workspace create \
   --retention-time 30 \
   --quota 0.1
 
-LAW_ID=$(az monitor log-analytics workspace show --resource-group "$AZ_RG" --workspace-name "$AZ_LOGS" --query customerId -o tsv)
-LAW_KEY=$(az monitor log-analytics workspace get-shared-keys --resource-group "$AZ_RG" --workspace-name "$AZ_LOGS" --query primarySharedKey -o tsv)
+LAW_ID=$(az monitor log-analytics workspace show \
+  --resource-group "$AZ_RG" --workspace-name "$AZ_LOGS" --query customerId -o tsv)
+LAW_KEY=$(az monitor log-analytics workspace get-shared-keys \
+  --resource-group "$AZ_RG" --workspace-name "$AZ_LOGS" --query primarySharedKey -o tsv)
 
-# 2. Container Apps Environment (Consumption only, zero dedicated workload profiles)
 az containerapp env create \
   --name "$AZ_ENV" \
   --resource-group "$AZ_RG" \
@@ -137,14 +124,44 @@ az containerapp env create \
   --logs-workspace-key "$LAW_KEY"
 ```
 
-Before creating the Container App, set the GHCR package visibility to **Public** once after the first push to `main`:
-- **GitHub Portal:** *Profile / Repo -> Packages -> `vcs-backend` -> Package settings -> Danger Zone -> Change visibility -> Public*.
+---
 
-Create the Container App with System-Assigned Managed Identity and scale-to-zero (`min-replicas 0`, `max-replicas 1`):
+### 2.3 Collect & Store Required Secrets (Zero Secrets in Repo)
+
+Before creating the Container App, prepare your four secret values locally (or in a password manager — **never commit them to git or paste them into chat**):
+
+1. **[ACTION REQUIRED — PASTE SECRET] MongoDB Atlas (`M0`) URI (`MONGODB_URI`):**
+   - **Where to create:** MongoDB Atlas Dashboard -> *Database -> Build -> `M0` Free -> Database Access -> Add New Database User* (grant `readWrite` solely on the `reposphere` database, strong generated password) -> *Network Access* (for serverless Container Apps without a static outbound NAT IP, start with `0.0.0.0/0` paired with TLS SRV + strong unique credentials; tighten if you add a static NAT gateway later) -> *Connect -> Drivers -> Copy SRV string*.
+   - Example shape: `mongodb+srv://<db_user>:<db_password>@<cluster>.mongodb.net/reposphere?retryWrites=true&w=majority`
+2. **[ACTION REQUIRED — PASTE SECRET] Brevo SMTP URL (`SMTP_URL`):**
+   - **Where to create:** Brevo Dashboard -> *Senders, Domains & IPs -> Senders* (verify your `SES_FROM` sender address/domain) -> *SMTP & API -> SMTP tab* -> copy your **SMTP Login** (usually your Brevo account/login email, URL-encoded if it contains `@` as `%40`) and generate an **SMTP Key**.
+   - Target format for Nodemailer (`src/services/mail/MailSender.ts`):
+     `smtp://<url-encoded-brevo-login>:<brevo-smtp-key>@smtp-relay.brevo.com:587`
+   - Verification sender env var (non-secret): `SES_FROM=<your-verified-sender@domain>`
+3. **[ACTION REQUIRED — GENERATE & PASTE SECRET] Auth signing keys (`JWT_ACCESS_SECRET` & `REFRESH_TOKEN_PEPPER`):**
+   - Generate two independent 64-char secrets right inside Cloud Shell (or locally):
+     ```bash
+     openssl rand -hex 32   # JWT_ACCESS_SECRET
+     openssl rand -hex 32   # REFRESH_TOKEN_PEPPER
+     ```
+
+---
+
+### 2.4 Create Container App, Set Secrets, and Assign Managed Identity Roles
+
+First set your GHCR package to **Public** once `.github/workflows/docker-ghcr.yml` publishes on `main`:
+- **GitHub Portal:** *Packages -> `vcs-backend` -> Package settings -> Danger Zone -> Change visibility -> Public*.
+
+Create the Container App with `min-replicas 0`, `max-replicas 1`, and a System-Assigned Managed Identity:
 
 ```bash
-# Placeholder secrets at initial bootstrap; set real secret values via Azure Portal
-# Container App -> Secrets (never echo secrets into shell history or commit to git)
+# Enter secrets interactively in Cloud Shell so values are not stored in shell files
+# (Alternatively leave placeholders here and paste them in Azure Portal -> Container App -> Secrets)
+read -rs -p "Paste MONGODB_URI: " SECRET_MONGODB_URI; echo
+read -rs -p "Paste JWT_ACCESS_SECRET: " SECRET_JWT_ACCESS_SECRET; echo
+read -rs -p "Paste REFRESH_TOKEN_PEPPER: " SECRET_REFRESH_TOKEN_PEPPER; echo
+read -rs -p "Paste Brevo SMTP_URL: " SECRET_SMTP_URL; echo
+
 az containerapp create \
   --name "$AZ_APP" \
   --resource-group "$AZ_RG" \
@@ -157,69 +174,141 @@ az containerapp create \
   --cpu 0.25 \
   --memory 0.5Gi \
   --system-assigned \
+  --secrets \
+    "mongodb-uri=$SECRET_MONGODB_URI" \
+    "jwt-access-secret=$SECRET_JWT_ACCESS_SECRET" \
+    "refresh-token-pepper=$SECRET_REFRESH_TOKEN_PEPPER" \
+    "smtp-url=$SECRET_SMTP_URL" \
   --env-vars \
     NODE_ENV=production \
     PORT=3002 \
+    APP_URL="$APP_ORIGIN" \
+    API_URL="$APP_ORIGIN" \
+    CORS_ORIGINS="$APP_ORIGIN" \
     STORAGE_PROVIDER=azure \
     AZURE_STORAGE_ACCOUNT_NAME="$AZ_STORAGE" \
     AZURE_STORAGE_CONTAINER="$AZ_CONTAINER" \
+    AZURE_STORAGE_SAS_TTL_SECONDS=300 \
     TRUST_PROXY=2 \
-    REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS=true
+    REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS=true \
+    SES_FROM="<your-verified-brevo-sender>" \
+    MONGODB_URI=secretref:mongodb-uri \
+    JWT_ACCESS_SECRET=secretref:jwt-access-secret \
+    REFRESH_TOKEN_PEPPER=secretref:refresh-token-pepper \
+    SMTP_URL=secretref:smtp-url
 
-# Grant the API container's Managed Identity permission to mint User Delegation SAS tokens
-MI_PRINCIPAL_ID=$(az containerapp show --name "$AZ_APP" --resource-group "$AZ_RG" --query identity.principalId -o tsv)
-STORAGE_SCOPE=$(az storage account show --name "$AZ_STORAGE" --resource-group "$AZ_RG" --query id -o tsv)
+unset SECRET_MONGODB_URI SECRET_JWT_ACCESS_SECRET SECRET_REFRESH_TOKEN_PEPPER SECRET_SMTP_URL
 
+# Print the Container App FQDN (needed for Vercel proxy rewrite)
+ACA_FQDN=$(az containerapp show --name "$AZ_APP" --resource-group "$AZ_RG" --query properties.configuration.ingress.fqdn -o tsv)
+echo "Container App URL: https://$ACA_FQDN"
+```
+
+> **[ACTION REQUIRED — PASTE SECRET] Updating secrets later in Portal:** *Azure Portal -> `ca-reposphere-api` -> Application -> **Secrets** -> Add / Edit `mongodb-uri`, `jwt-access-secret`, `refresh-token-pepper`, `smtp-url` -> **Environment variables** -> verify each maps via **Reference a secret** (`secretref:...`)*.
+
+#### Managed Identity Role Assignments (User Delegation Key + Blob Data)
+
+`AzureBlobStorageProvider` calls `BlobServiceClient.getUserDelegationKey(...)` (`Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action`), which is an **account-level** action, plus blob read/write/list/delete operations inside `$AZ_CONTAINER`:
+
+- **`Storage Blob Delegator`**: Grants `generateUserDelegationKey/action` at the **storage account** scope (minimum permission required to request a user delegation key).
+- **`Storage Blob Data Contributor`**: Grants object `Put`, `Get`, `Head`, `List`, and `Delete` operations (and **also** includes `generateUserDelegationKey/action` when assigned at the storage account scope; if scoped narrowly to a single container, `Storage Blob Delegator` at the storage account scope is required alongside it).
+
+Assign **both** explicitly at least-privilege scopes (works whether you tighten data scope to the container or account):
+
+```bash
+MI_PRINCIPAL_ID=$(az containerapp show \
+  --name "$AZ_APP" --resource-group "$AZ_RG" --query identity.principalId -o tsv)
+
+STORAGE_ACCOUNT_SCOPE=$(az storage account show \
+  --name "$AZ_STORAGE" --resource-group "$AZ_RG" --query id -o tsv)
+
+CONTAINER_SCOPE="${STORAGE_ACCOUNT_SCOPE}/blobServices/default/containers/${AZ_CONTAINER}"
+
+# 1. Account-level permission to mint User Delegation Keys (no data read/write at other containers)
+az role assignment create \
+  --assignee-object-id "$MI_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role "Storage Blob Delegator" \
+  --scope "$STORAGE_ACCOUNT_SCOPE"
+
+# 2. Container-scoped permission for blob upload/stream/head/list/delete
 az role assignment create \
   --assignee-object-id "$MI_PRINCIPAL_ID" \
   --assignee-principal-type ServicePrincipal \
   --role "Storage Blob Data Contributor" \
-  --scope "$STORAGE_SCOPE"
+  --scope "$CONTAINER_SCOPE"
 ```
+
+> **Note:** Azure RBAC propagation can take 1–5 minutes. Once confirmed working in production, you can optionally disable account shared keys entirely (`az storage account update --name "$AZ_STORAGE" --resource-group "$AZ_RG" --allow-shared-key-access false`). Never set `AZURE_STORAGE_CONNECTION_STRING` in production — `src/config/env.ts` rejects connection strings when `NODE_ENV=production`.
 
 ---
 
-### 2.4 GitHub Actions OIDC Federated Credential (Zero Stored Secrets)
+## 3. GitHub Actions OIDC Federated Credential (Deploy + Scheduled Orphan Sweep)
 
-**Portal path:** *Microsoft Entra ID -> App registrations -> New registration (`github-reposphere-deploy`) -> Certificates & secrets -> Federated credentials -> Add credential -> Scenario: "GitHub Actions deploying Azure resources" -> Org: `DISHA7-debug`, Repo: `VCS-Backend`, Entity type: `Branch`, GitHub branch name: `main`*.
-
-**Equivalent `az` CLI:**
+Zero Azure client secrets are stored in GitHub. Create one Entra ID application + Service Principal with Federated Identity Credentials restricted to `DISHA7-debug/VCS-Backend`:
 
 ```bash
 SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 TENANT_ID=$(az account show --query tenantId -o tsv)
 
-# 1. Create Entra App + Service Principal
-APP_ID=$(az ad app create --display-name "github-reposphere-deploy" --query appId -o tsv)
+APP_ID=$(az ad app create --display-name "github-reposphere-oidc" --query appId -o tsv)
 SP_ID=$(az ad sp create --id "$APP_ID" --query id -o tsv)
 
-# 2. Scope RBAC solely to the RepoSphere Resource Group
+# 1. Allow GitHub Actions deploy job to update the Container App image in this Resource Group
 az role assignment create \
   --assignee-object-id "$SP_ID" \
   --assignee-principal-type ServicePrincipal \
   --role "Contributor" \
   --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$AZ_RG"
 
-# 3. Allow ONLY DISHA7-debug/VCS-Backend main branch to exchange GitHub OIDC tokens
+# 2. Allow GitHub Actions scheduled orphan sweep to list & delete expired blobs via OIDC DefaultAzureCredential (zero storage keys)
+az role assignment create \
+  --assignee-object-id "$SP_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role "Storage Blob Data Contributor" \
+  --scope "$CONTAINER_SCOPE"
+
+# 3. Allow pushes on main to authenticate via GitHub OIDC
 az ad app federated-credential create \
   --id "$APP_ID" \
   --parameters "{
-    \"name\": \"github-main-deploy\",
+    \"name\": \"github-main\",
     \"issuer\": \"https://token.actions.githubusercontent.com\",
     \"subject\": \"repo:DISHA7-debug/VCS-Backend:ref:refs/heads/main\",
-    \"description\": \"Deploy RepoSphere API on main\",
+    \"description\": \"Deploy API and run scheduled orphan sweep from main\",
     \"audiences\": [\"api://AzureADTokenExchange\"]
   }"
 
-echo "Store these THREE NON-SECRET identifiers in GitHub Repo Settings -> Actions -> Variables (or Secrets):"
+echo "Copy these NON-SECRET values to GitHub -> Settings -> Secrets and variables -> Actions -> Variables:"
 echo "AZURE_CLIENT_ID=$APP_ID"
 echo "AZURE_TENANT_ID=$TENANT_ID"
 echo "AZURE_SUBSCRIPTION_ID=$SUBSCRIPTION_ID"
+echo "AZURE_RESOURCE_GROUP=$AZ_RG"
+echo "AZURE_CONTAINER_APP=$AZ_APP"
+echo "AZURE_STORAGE_ACCOUNT_NAME=$AZ_STORAGE"
+echo "AZURE_STORAGE_CONTAINER=$AZ_CONTAINER"
 ```
 
-> **Note:** `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` are non-secret public identifiers (OIDC trusts only signed GitHub JWT claims matching `repo:DISHA7-debug/VCS-Backend:ref:refs/heads/main`). Store them in **GitHub Repository Settings -> Secrets and variables -> Actions** rather than committing them to YAML.
+### GitHub Repository Secrets & Variables to Create
 
-Example deploy step for a future deploy workflow on `main` (after GHCR push):
+Navigate to **GitHub -> `DISHA7-debug/VCS-Backend` -> Settings -> Secrets and variables -> Actions**:
+
+| Kind | Name | Secret? | Value / Source | Used By |
+| --- | --- | --- | --- | --- |
+| **Variable** | `AZURE_CLIENT_ID` | No | Output `APP_ID` from OIDC setup above | OIDC Deploy & Orphan Sweep |
+| **Variable** | `AZURE_TENANT_ID` | No | Output `TENANT_ID` from OIDC setup above | OIDC Deploy & Orphan Sweep |
+| **Variable** | `AZURE_SUBSCRIPTION_ID` | No | Output `SUBSCRIPTION_ID` from OIDC setup above | OIDC Deploy & Orphan Sweep |
+| **Variable** | `AZURE_RESOURCE_GROUP` | No | `rg-reposphere-prod` | OIDC Deploy |
+| **Variable** | `AZURE_CONTAINER_APP` | No | `ca-reposphere-api` | OIDC Deploy |
+| **Variable** | `AZURE_STORAGE_ACCOUNT_NAME` | No | `$AZ_STORAGE` | Scheduled Orphan Sweep |
+| **Variable** | `AZURE_STORAGE_CONTAINER` | No | `reposphere-blobs` | Scheduled Orphan Sweep |
+| **Secret** | `ORPHAN_SWEEP_MONGODB_URI` | **Yes** | **[ACTION REQUIRED — PASTE SECRET]** Dedicated Atlas SRV URI | Scheduled Orphan Sweep (`npm run sweep:orphans`) |
+
+*(Keep `AZURE_STORAGE_CONNECTION_STRING` unset — `azure/login@v2` logs in the CLI session so `DefaultAzureCredential` picks up OIDC `AzureCliCredential` with zero storage keys.)*
+
+### Reference Workflows (Add Once Cloud Setup Is Complete)
+
+**1. Deploy Container App on `main` push (or after GHCR build):**
 
 ```yaml
 permissions:
@@ -233,154 +322,187 @@ steps:
       tenant-id: ${{ vars.AZURE_TENANT_ID }}
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-  - name: Roll Container App to newly pushed image digest/tag
+  - name: Update Container App image tag
     run: |
       az containerapp update \
-        --name ca-reposphere-api \
-        --resource-group rg-reposphere-prod \
+        --name "${{ vars.AZURE_CONTAINER_APP }}" \
+        --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
         --image "ghcr.io/disha7-debug/vcs-backend:sha-${GITHUB_SHA}"
+```
+
+**2. Scheduled Orphan Sweep (every 6 hours / daily):**
+
+```yaml
+on:
+  schedule:
+    - cron: "15 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  orphan-sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+      - run: npm ci
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Run orphan blob & expired push session sweep
+        env:
+          NODE_ENV: production
+          STORAGE_PROVIDER: azure
+          AZURE_STORAGE_ACCOUNT_NAME: ${{ vars.AZURE_STORAGE_ACCOUNT_NAME }}
+          AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_STORAGE_CONTAINER }}
+          MONGODB_URI: ${{ secrets.ORPHAN_SWEEP_MONGODB_URI }}
+        run: npm run sweep:orphans
 ```
 
 ---
 
-## 3. Environment Variable Matrix & Secret Placement
+## 4. Vercel Same-Origin Proxy & `TRUST_PROXY`
 
-> **Rule:** **Never** commit secrets to git or paste them into chat. Set secrets exclusively inside **Azure Portal -> Container Apps -> `ca-reposphere-api` -> Secrets** (referenced via `secretref:` in env vars), **Vercel Environment Variables**, and **MongoDB Atlas / Email Provider dashboards**.
+### Vercel Configuration (`VCS-Frontend`)
 
-| Variable | Value / Example | Secret? | Where to Configure | Notes |
-| --- | --- | --- | --- | --- |
-| `NODE_ENV` | `production` | No | Container App env | Enables HSTS, `Secure` cookies, production env validation |
-| `PORT` | `3002` | No | Dockerfile / Container App env | Matches `targetPort: 3002` & `/healthz` check |
-| `APP_URL` | `https://<app>.vercel.app` (or `https://app.<domain>`) | No | Container App env | Used in verification/reset links |
-| `API_URL` | Same origin as `APP_URL` when proxied, else `https://api.<domain>` | No | Container App env | Logged startup URL |
-| `CORS_ORIGINS` | `https://<app>.vercel.app` (never `*`) | No | Container App env | Exact frontend origin(s) |
-| `STORAGE_PROVIDER` | `azure` (fallback: `r2` / `s3`) | No | Container App env | Selects `AzureBlobStorageProvider` |
-| `AZURE_STORAGE_ACCOUNT_NAME` | `streposphere...` | No | Container App env | Uses Managed Identity via `DefaultAzureCredential` |
-| `AZURE_STORAGE_CONTAINER` | `reposphere-blobs` | No | Container App env | Private container (`public-access off`) |
-| `AZURE_STORAGE_CONNECTION_STRING` | *(must stay empty/unset)* | — | Never set in prod | Env validator rejects connection strings in `NODE_ENV=production` |
-| `AZURE_STORAGE_SAS_TTL_SECONDS` | `300` (max `600`) | No | Container App env | Presigned upload/download SAS expiry |
-| `MONGODB_URI` | `mongodb+srv://...` | **Yes** | Container App **Secret** (`mongodb-uri`) | Dedicated least-privilege Atlas user |
-| `JWT_ACCESS_SECRET` | 64 hex chars (`openssl rand -hex 32`) | **Yes** | Container App **Secret** (`jwt-access-secret`) | Rotate if compromised |
-| `REFRESH_TOKEN_PEPPER` | 64 hex chars (`openssl rand -hex 32`) | **Yes** | Container App **Secret** (`refresh-token-pepper`) | Rotates all active refresh tokens if changed |
-| `COOKIE_DOMAIN` | Empty when proxying through Vercel same-origin; `.<domain>` with `app.`/`api.` custom domain | No | Container App env | Keeps `rs_session` readable across subdomains without exposing `rsp_refresh` |
-| `TRUST_PROXY` | `2` (through Vercel proxy) / `1` (direct custom domain -> ACA Envoy) | No | Container App env | See §5 for exact hop math |
-| `REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS` | `true` | No | Container App env | Prevents spam public repos |
-| `SES_FROM` | `no-reply@<domain>` | No | Container App env | Verified sender in AWS SES / SMTP provider |
-| `SMTP_URL` | `smtps://...` | **Yes** | Container App **Secret** (`smtp-url`) | AWS SES SMTP creds, Resend, or Brevo |
-| `REDIS_URL` | *(omit in Phase 1)* | Optional | Container App **Secret** later | Deferred until multi-replica (`max-replicas > 1`) |
-
----
-
-## 4. Cost Guardrails for Azure for Students (\$100 Credit, No Card)
-
-Azure for Students converts zero services silently without your action as long as usage stays within quotas, but forgetting a running profile or logging debug output can still exhaust \$100 before graduation.
-
-### Free Allowances We Stay Inside
-- **Container Apps Consumption Plan:** First **180,000 vCPU-seconds** (~50 vCPU-hours), **360,000 GiB-seconds** (~100 GiB-hours), and **2,000,000 HTTP requests** per month are **free** per subscription. At `0.25 vCPU` / `0.5 GiB` with scale-to-zero (`min-replicas 0`), portfolio/demo traffic costs **\$0/month**.
-- **Log Analytics:** First **5 GB/month** of ingested logs per billing account is **free**; `0.1 GB/day` cap prevents accidental log storms from charging overage.
-- **Azure Blob Storage (Hot LRS):** ~\$0.018–\$0.02/GB-month + negligible Class A/B transaction fractions for a demo repo (~< \$0.25/month).
-- **MongoDB Atlas `M0` + Vercel Hobby + GitHub Packages Public:** \$0/month.
-
-### What to Explicitly Keep OFF
-1. **No Dedicated Workload Profiles (`Consumption` only)** in Container Apps (Dedicated starts at ~\$0.05+/hr minimum per node even idle).
-2. **Keep `min-replicas 0`** so idle hours accrue zero vCPU/GiB seconds.
-3. **No Azure Container Registry (ACR)** (Basic SKU ~\$5/month — use public **GHCR**).
-4. **No Azure Cache for Redis** (Basic C0 ~\$16/month) or **Azure Cosmos DB for MongoDB** (serverless/RU bills add up quickly compared to Atlas `M0` \$0).
-5. **No Azure Application Gateway / Front Door** (~\$20–\$35/month minimum base fee).
-6. **No Public Static IP / NAT Gateway / Bastion** attached to a VNet unless explicitly required.
-
-### Set Budget Alerts & Read Cost Management
-- **Portal:** *Cost Management + Billing -> Select subscription (`Azure for Students`) -> Budgets -> `+ Add`*:
-  - Budget amount: **\$20/month** (safe ceiling for \$100 credit).
-  - Alert conditions: Forecasted & Actual emails at **50% (\$10)**, **80% (\$16)**, and **100% (\$20)**.
-- **CLI budget check:**
-  ```bash
-  az consumption budget create \
-    --budget-name "reposphere-student-guardrail" \
-    --amount 20 \
-    --time-grain Monthly \
-    --category Cost \
-    --start-date "$(date -u +%Y-%m-01T00:00:00Z)" \
-    --end-date "2027-12-31T23:59:59Z"
-  ```
-- **Weekly Cost Check (Portal):** *Cost Management + Billing -> Cost analysis -> View: Accumulated costs -> Group by: Service name* and verify only tiny fractions on **Storage** / **Bandwidth** appear (compute should read \$0 under the free grant).
-
----
-
-## 5. Vercel Proxy Configuration & `TRUST_PROXY` Analysis
-
-### Why Proxy Through Vercel (When Using Default Domains)
-Without a custom domain, Vercel hosts the frontend on `https://<app>.vercel.app` while Azure hosts the API on `https://<aca-app>.<region>.azurecontainerapps.io`. Because `vercel.app` and `azurecontainerapps.io` are on the Public Suffix List (different registrable sites), `SameSite=Lax` cookies on the Azure host would fail on some cross-site navigations or require `SameSite=None`, and `rs_session` could not be shared via `COOKIE_DOMAIN`.
-
-Adding a rewrite rule in `VCS-Frontend/vercel.json` keeps all `/api/v1/*` calls **same-origin** (`https://<app>.vercel.app/api/v1/*`):
+In `VCS-Frontend/vercel.json`, proxy `/api/v1/:path*` to the Container Apps FQDN printed in §2.4 (or bind it without committing the FQDN if preferred; the ACA FQDN itself is public, not a secret):
 
 ```json
 {
   "rewrites": [
     {
       "source": "/api/v1/:path*",
-      "destination": "https://<aca-app>.<region>.azurecontainerapps.io/api/v1/:path*"
+      "destination": "https://<ca-reposphere-api>.<region-domain>.azurecontainerapps.io/api/v1/:path*"
     }
   ]
 }
 ```
 
-- With same-origin rewrites:
-  - Set `VITE_API_URL=""` (relative `/api/v1`), leave `COOKIE_DOMAIN` empty, keep `connect-src 'self' https://<storage-account>.blob.core.windows.net` in Vercel CSP headers (so direct browser blob reads/writes to Azure SAS URLs work cleanly!).
-  - Notice **blobs never pass through Vercel's 4.5 MB payload limit** because `/push/init` and `/blobs/download-urls` return short JSON manifests containing direct **Azure Blob SAS URLs**; the browser and CLI stream large objects straight to/from Azure Blob Storage!
+- **Vercel Project Settings -> Environment Variables:**
+  - `VITE_API_URL` = *(leave empty or `/api/v1` so all frontend API requests stay same-origin on `https://<your-frontend>.vercel.app`)*
+- **Vercel CSP (`vercel.json` headers):**
+  - Keep `connect-src 'self' https://<your-storage-account>.blob.core.windows.net` so browser uploads/downloads can talk directly to Azure Blob SAS URLs without passing files through Vercel's 4.5 MB limit or Container Apps.
+- **Container App cookies (`COOKIE_DOMAIN`):**
+  - Because browser API calls stay same-origin via Vercel rewrite, leave `COOKIE_DOMAIN` **unset/empty** on the Container App (`rsp_refresh` stays host-only to the same Vercel site, and `rs_session` works cleanly on `SameSite=Lax`).
 
 ### Exact `TRUST_PROXY` Value
 
-Traffic path with the Vercel rewrite enabled:
-
 ```
-Client (X) ──▶ Vercel Edge Proxy (adds X) ──▶ Azure Container Apps Envoy (appends Vercel IP) ──▶ Express API
+Client (X) ──▶ Vercel Edge Proxy ──▶ Azure Container Apps Envoy ──▶ Express API
 ```
 
-1. **Vercel Edge** forwards the real client IP in `X-Forwarded-For: <client_ip>`.
-2. **Azure Container Apps Envoy ingress** appends its immediate external peer (`<vercel_egress_ip>`), delivering `X-Forwarded-For: <client_ip>, <vercel_egress_ip>` over the cluster's loopback/sidecar TCP connection to Express.
-3. Because **two proxies** sit in front of Express (`Vercel Edge` + `Azure Container Apps Envoy`), set:
-   ```env
-   TRUST_PROXY=2
-   ```
-   Express parses the right-most 2 hops and assigns `req.ip = <client_ip>`, ensuring `express-rate-limit` tracks individual visitors instead of throttling all users behind Vercel/Envoy!
-
-> **Direct CLI & Spoofing Caveat:** If the CLI or direct callers hit `https://<aca-app>...azurecontainerapps.io` directly (skipping Vercel), there is only **1 hop** (`ACA Envoy`), so a caller sending a forged `X-Forwarded-For: 1.2.3.4` directly to the `.azurecontainerapps.io` URL could spoof the left entry when `TRUST_PROXY=2`. Mitigate this cleanly in one of two ways:
-> - **Option A (No custom domain):** Point the CLI at `https://<app>.vercel.app` too so every request legitimately traverses 2 hops (`TRUST_PROXY=2`), and optionally enforce an `X-Proxy-Secret` / origin check or Container Apps IP restriction if Vercel static egress isn't shared.
-> - **Option B (Custom domain recommended once purchased):** Point `app.<domain>` at Vercel and `api.<domain>` at Container Apps directly, set `COOKIE_DOMAIN=.<domain>`, remove the `/api/v1` rewrite, and set **`TRUST_PROXY=1`** (Azure Envoy is the sole proxy, so Envoy overwrites/appends cleanly without spoofable client chains).
+- Vercel puts `<client_ip>` in `X-Forwarded-For`; Azure Container Apps Envoy appends Vercel's peer IP -> `X-Forwarded-For: <client_ip>, <vercel_ip>`.
+- **2 proxies** sit in front of Express -> set **`TRUST_PROXY=2`** on the Container App.
+- Point both the frontend **and** the CLI (`reposphere login --api https://<your-frontend>.vercel.app`) at the Vercel URL so every caller traverses the exact same 2-hop chain cleanly (and remember blobs transfer directly to Azure Blob SAS URLs, never through Vercel!). If you later add a custom domain (`app.<domain>` + `api.<domain>`) and remove the Vercel rewrite, switch `TRUST_PROXY=1` and set `COOKIE_DOMAIN=.<domain>`.
 
 ---
 
-## 6. Cold Starts (Scale-to-Zero Behavior)
+## 5. Cold-Start Handling
 
-- **Expected latency when scaled to zero:** **~2–5 seconds** on the first HTTP request after idle (Container Apps activates a micro-VM, pulls/warms Node `26.14.0-slim`, and completes TLS/MongoDB `MONGODB_URI` connection). Warm subsequent requests respond in **< 50ms**.
-- **Readiness & Health Probes:**
-  - `GET /healthz` responds HTTP `200` as soon as Express binds (`port 3002`), avoiding startup probe failure even while Atlas `M0` handshake completes.
-  - Set `initialDelaySeconds: 3`, `periodSeconds: 10`, `failureThreshold: 6` on the Container App startup/liveness probe against `/healthz`.
-- **Client resilience already built in:**
-  - **CLI (`api-client.ts`):** `withRetryBackoff` retries network failures and `5xx`/`429` responses with exponential backoff, absorbing transient scale-up hiccups cleanly.
-  - **Frontend:** Auth refresh and TanStack Query automatically show loading skeletons and **Retry** states on slow first loads.
-- **When to change `min-replicas 0 -> 1`:** Only during live recruiter demos/interviews where zero latency is preferred over credit conservation (~`0.25 vCPU * 3600s = 900 vCPU-s/hr` at idle rate consumes part of the 180k monthly free grant).
+- With `minReplicas: 0`, first traffic after ~5–15 minutes of inactivity incurs a **~2–5 second** cold start (Container App replica activation + Node startup + MongoDB Atlas `M0` SRV connection).
+- **`/healthz` non-blocking bind:** `src/server.ts` serves `GET /healthz` -> `200 {"status":"ok"}` on port `3002` immediately while MongoDB connects, avoiding probe restart loops.
+- **CLI resilience:** `cli/src/api-client.ts` wraps API and SAS transfers in `withRetryBackoff`, transparently absorbing slow first wakes or transient `502`/`503` gateway responses during scale-from-zero.
+- **Frontend resilience:** TanStack Query retries and explicit **Retry** states cover slow cold wakes gracefully without logging users out.
+- **When to toggle `minReplicas: 1` temporarily:** Only right before a live interview or demo (`az containerapp update --name "$AZ_APP" --resource-group "$AZ_RG" --min-replicas 1`), and **scale back to `0` immediately afterwards** (`--min-replicas 0`).
 
 ---
 
-## 7. Student Policy & Quota Decision Table (Fallbacks)
+## 6. Cost Guardrails (\$100 Student Credit)
 
-| Capability | Azure Target | Student Subscription Risk | Detection Signal | Fallback (Tested & Supported) |
-| --- | --- | --- | --- | --- |
-| **Object Storage** | Azure Blob Storage (`STORAGE_PROVIDER=azure`) + Managed Identity SAS | Storage SKU / region policy block or Entra RBAC role-assignment permission denied | `RequestDisallowedByPolicy` / `AuthorizationFailed` on `role assignment create` | **Cloudflare R2** (`STORAGE_PROVIDER=r2`, S3-compatible endpoint, 10 GB free/mo, zero egress fees) or **AWS S3** (`STORAGE_PROVIDER=s3`) |
-| **API Compute** | Azure Container Apps (`Consumption`, scale-to-zero) | `Microsoft.App` provider registration denied, allowed-region has no ACA, or student vCPU quota = 0 | `SubscriptionNotRegistered` / `SkuNotAvailable` / `QuotaExceeded` on `az containerapp env create` | **Render Web Service** (Docker deploy from GHCR or repo, free tier for testing or \$7/mo Starter non-sleeping; set `TRUST_PROXY=1`) |
-| **Container Registry** | Public **GHCR** (`ghcr.io`) | N/A (runs on GitHub, avoids Azure ACR SKU charges) | — | Docker Hub public repo |
-| **CI/CD Deploy Auth** | Entra App + Federated OIDC (`azure/login@v2`) | Tenant policy blocks `az ad app create` for student accounts | `Insufficient privileges to complete the operation` in Entra ID | Deploy manually via Azure Portal / CLI from local laptop, or switch compute to **Render** deploy hook / GitHub Action |
-| **Transactional Email** | External SMTP (**AWS SES** / Resend / Brevo) | Azure Communication Services email often restricted / requires domain onboarding | Verification/reset email fails to send | **Resend** or **Brevo** free tier SMTP (`SMTP_URL` + `SES_FROM`), verified domain on **AWS SES** |
-| **Database** | **MongoDB Atlas `M0`** (\$0/mo) | IP allowlist unavailable from Azure Consumption without NAT Gateway | Atlas connection timeout | Configure Atlas Network Access carefully with dedicated strong DB credentials + TLS SRV (or Render paid static egress later) |
+### Monthly Free Grants (Consumption Plan + Log Analytics)
+- **Container Apps:** First **180,000 vCPU-seconds**, **360,000 GiB-seconds**, and **2,000,000 HTTP requests** per month are **\$0**.
+- **Log Analytics:** First **5 GB/month** ingested per billing account is **\$0**.
+- At `minReplicas: 0`, idle periods accrue **\$0.00/month** in compute and memory.
+
+### What Costs Credit When `minReplicas = 1`
+When you set `minReplicas = 1` (`0.25 vCPU`, `0.5 GiB`) for 24×7 warm standby across a 30-day month (`2,592,000` seconds):
+1. **vCPU (Idle vs Active):**
+   - Azure bills idle warm replicas at **\$0.000003 / vCPU-second** (switching to **\$0.000024 / vCPU-second** — 8× higher — whenever active thresholds trigger: `> 0.01` cores or `> 1,000 B/s` traffic).
+   - `0.25 * 2,592,000 = 648,000 vCPU-seconds` total. Subtracting the `180,000` monthly free grant leaves `468,000` billable idle vCPU-s ≈ **\$1.40/month** (or up to **\$11.23/month** if kept busy in active tier!).
+2. **Memory (Flat Rate Always Charged Above Free Grant):**
+   - Memory is billed at **\$0.000003 / GiB-second** continuously whether idle or active.
+   - `0.5 * 2,592,000 = 1,296,000 GiB-seconds` total. Subtracting the `360,000` monthly free grant leaves `936,000` billable GiB-s ≈ **\$2.81/month**.
+3. **Total continuous `minReplicas = 1` cost (`0.25 vCPU / 0.5 GiB`):** **~\$4.21/month idle** (and ~\$10+/month at `0.5 vCPU / 1.0 GiB` or with background activity). Keep `minReplicas: 0` except during live demos!
+
+### Keep Explicitly OFF
+- **Azure Container Registry** (~\$5/mo Basic -> use public GHCR)
+- **Dedicated Workload Profiles** on Container Apps (Consumption plan only)
+- **Azure Cache for Redis** (~\$16+/mo -> keep deferred until multi-replica Phase 4)
+- **Azure Cosmos DB for MongoDB** (use Atlas `M0` \$0/mo)
+- **Azure Front Door / Application Gateway / NAT Gateway**
+
+### Budget Alert & How to Read Cost Management
+
+```bash
+az consumption budget create \
+  --budget-name "reposphere-student-guardrail" \
+  --amount 20 \
+  --time-grain Monthly \
+  --category Cost \
+  --start-date "$(date -u +%Y-%m-01T00:00:00Z)" \
+  --end-date "2027-12-31T23:59:59Z"
+```
+
+- **Portal Cost Check:** *Azure Portal -> Cost Management + Billing -> Select `Azure for Students` -> Budgets (verify \$10 / \$16 / \$20 email thresholds)* and *Cost analysis -> View: Accumulated costs -> Group by: Service name*. Healthy steady state should show \$0 for Container Apps & Log Analytics and pennies (`< \$0.25/mo`) for Blob Storage LRS.
 
 ---
 
-## 8. Pre-Cutover Verification Checklist
+## 7. Post-Deploy End-to-End Smoke Test (`CLI push -> clone -> diff -qr`)
 
-- [ ] GHCR package `ghcr.io/disha7-debug/vcs-backend` is set to **Public** and latest `main` image passed smoke `/healthz`.
-- [ ] Azure Storage Container `reposphere-blobs` shows **Anonymous access: Private** (`az storage container show` returns `publicAccess: null`).
-- [ ] `ca-reposphere-api` Identity has **Storage Blob Data Contributor** scoped solely to `streposphere...` (`AZURE_STORAGE_CONNECTION_STRING` is unset).
-- [ ] Real push/clone smoke test (CLI `login -> init -> add -> commit -> push -> clone`, byte-identical verification, oversized upload rejection + orphan verification) executed once against the live Container App + real Azure Blob container.
-- [ ] \$20 monthly Cost Management budget alert active and verified.
+Run this locally from your terminal against the live deployed URLs (first wait through the cold start if scaled to zero):
+
+```bash
+export LIVE_API="https://<your-frontend>.vercel.app"
+
+# 1. API liveness
+curl -sf "$LIVE_API/api/v1/auth/me" -i | head -n 5   # Expect 401 UNAUTHORIZED (or hit ACA /healthz directly -> 200 ok)
+curl -sf "https://$ACA_FQDN/healthz"                # {"status":"ok"}
+
+# 2. Register or sign in on $LIVE_API, verify email via Brevo inbox link,
+#    create repo "smoke-azure" in UI, and mint a Personal Access Token (repo:read, repo:write) in Settings.
+
+# 3. Run real CLI push -> fresh clone -> byte-identical diff check
+SMOKE_DIR=$(mktemp -d)
+mkdir -p "$SMOKE_DIR/src" "$SMOKE_DIR/src/nested"
+printf "hello azure blob sas\n" > "$SMOKE_DIR/src/README.md"
+printf '{"smoke":true}\n' > "$SMOKE_DIR/src/nested/data.json"
+
+# Build the CLI from this repository first (package is not published to npm yet)
+npm -w @reposphere/core run build && npm -w @disha7-debug/reposphere run build
+export REPOSPHERE_CLI="node $(pwd)/cli/dist/cli.js"
+
+cd "$SMOKE_DIR/src"
+$REPOSPHERE_CLI login --api "$LIVE_API" --token-stdin <<< "<PASTE_YOUR_PAT_ONCE>"
+$REPOSPHERE_CLI init --remote "$LIVE_API/<your-username>/smoke-azure" --branch main
+$REPOSPHERE_CLI add .
+$REPOSPHERE_CLI commit -m "smoke test push to Azure Blob Storage"
+$REPOSPHERE_CLI push main
+
+# 4. Clone into a completely separate clean directory and compare byte-for-byte
+$REPOSPHERE_CLI clone "$LIVE_API/<your-username>/smoke-azure" "$SMOKE_DIR/cloned"
+diff -qr -x .reposphere "$SMOKE_DIR/src" "$SMOKE_DIR/cloned"
+echo "Exit status $?: zero differences!"
+
+# 5. Clean up local temp working copy (delete smoke-azure in UI afterwards if desired)
+rm -rf "$SMOKE_DIR"
+```
+
+- **Verify in Azure Portal:** Inspect `$AZ_STORAGE -> Containers -> reposphere-blobs` -> confirm blobs exist under `repos/<repoId>/objects/<sha256>` and unauthenticated direct URL access fails (`403`/`404`).
+
+---
+
+## 8. Provider Fallbacks (If Policies or Quotas Change Later)
+
+| Layer | Active Target | Supported Fallback |
+| --- | --- | --- |
+| **Object Storage** | Azure Blob Storage (`STORAGE_PROVIDER=azure`) | **Cloudflare R2** (`STORAGE_PROVIDER=r2`), **AWS S3** (`STORAGE_PROVIDER=s3`), or **MinIO** (`STORAGE_PROVIDER=minio`) — single env switch behind `StorageProvider` |
+| **API Compute** | Azure Container Apps Consumption (`TRUST_PROXY=2` via Vercel proxy) | **Render Web Service** (`TRUST_PROXY=1`, same Docker image / `npm run start`) |
+| **Email** | **Brevo** SMTP (`SMTP_URL` + `SES_FROM`) | **Resend** SMTP or **AWS SES** SMTP (no code change needed) |
