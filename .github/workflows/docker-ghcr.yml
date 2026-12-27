@@ -1,0 +1,154 @@
+name: Build and Push API Image to GHCR
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - packages/core/**
+      - src/**
+      - .github/workflows/docker-ghcr.yml
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    name: Build, Trivy Scan, and Publish to GHCR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.repo.outputs.image }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve lowercase GHCR image name
+        id: repo
+        run: |
+          echo "image=$(echo "ghcr.io/${GITHUB_REPOSITORY_OWNER}/vcs-backend" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata (immutable commit SHA tag + latest convenience tag)
+        id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ${{ steps.repo.outputs.image }}
+          tags: |
+            type=sha,prefix=sha-,format=long
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build local linux/amd64 image for scanning
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ steps.repo.outputs.image }}:ci-scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify image excludes .env, tests, docs, and screenshots
+        run: |
+          docker run --rm --entrypoint sh "${{ steps.repo.outputs.image }}:ci-scan" -c '
+            set -e
+            for forbidden in .env .env.local test packages/core/test cli/src docs; do
+              if [ -e "/app/$forbidden" ]; then
+                echo "Forbidden path found inside container image: /app/$forbidden"
+                exit 1
+              fi
+            done
+            leaks=$(find /app -maxdepth 3 \( -name "*.env*" -o -name "*.png" -o -name "*.webp" -o -name "*.jpg" -o -name "*.jpeg" -o -name "*.gif" -o -name "*.md" \) ! -path "/app/node_modules/*" | head -n 20)
+            if [ -n "$leaks" ]; then
+              echo "Forbidden files found inside container image:"
+              echo "$leaks"
+              exit 1
+            fi
+            echo "Verified: image contains runtime artifacts only (no .env, tests, docs, or screenshots)."
+          '
+
+      - name: Scan built image with Trivy (non-blocking)
+        uses: aquasecurity/trivy-action@v0.36.0
+        continue-on-error: true
+        with:
+          image-ref: ${{ steps.repo.outputs.image }}:ci-scan
+          format: table
+          output: trivy-report.txt
+          exit-code: "0"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Print Trivy scan summary (non-blocking)
+        if: always()
+        run: |
+          if [ -s trivy-report.txt ]; then
+            cat trivy-report.txt
+            {
+              echo "### Trivy Image Scan Summary (Non-Blocking)"
+              echo '```text'
+              head -n 120 trivy-report.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Trivy report file not generated." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Package visibility note:
+      # GitHub Container Registry packages may default to Private on first publish.
+      # After the first push on main, set package visibility to Public once in
+      # GitHub -> Packages -> vcs-backend -> Package settings so Azure Container Apps
+      # can pull anonymously by commit SHA tag (`sha-<40-char-sha>`).
+      - name: Push image to GHCR on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+  deploy:
+    name: Deploy API Revision to Azure Container Apps
+    needs: [docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Authenticate to Azure via OIDC
+        uses: azure/login@v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Roll Container App to exact commit SHA image
+        run: |
+          az containerapp update \
+            --name "${{ vars.AZURE_CONTAINER_APP }}" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --image "${{ needs.docker.outputs.image }}:sha-${{ github.sha }}"

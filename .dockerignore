@@ -1,0 +1,45 @@
+# Git & CI
+.git
+.github
+.gitignore
+.gitleaks.toml
+.prettierrc*
+eslint.config.mjs
+
+# Local env & secrets (never bake secrets into the image)
+.env
+.env.*
+!.env.example
+
+# Build outputs & caches
+dist
+packages/*/dist
+cli/dist
+coverage
+*.log
+npm-debug.log*
+
+# Non-API packages, tests, and documentation
+# Keep cli/package.json so workspace `npm ci` validates package-lock.json
+cli/src
+cli/scripts
+cli/test
+cli/README.md
+cli/tsconfig.json
+test
+packages/*/test
+packages/*/vectors
+docs
+*.md
+*.png
+*.webp
+*.jpg
+*.jpeg
+*.gif
+screenshots
+docker-compose.yml
+
+# OS & editor artifacts
+.DS_Store
+.vscode
+.idea
