@@ -9,6 +9,7 @@ import {
 import { RepoBlobModel } from "../../db/models/RepoBlob";
 import type { RepositoryDocument } from "../../db/models/Repository";
 import { LIMITS } from "../../config/constants";
+import { logger } from "../../config/logger";
 import {
   BLOB_KEY_REGEX,
   buildBlobObjectKey,
@@ -644,13 +645,18 @@ export async function initPush(params: {
     additionalBytes: reservedBytes,
   });
 
+  const urlTtlSeconds = Math.min(
+    LIMITS.PRESIGNED_URL_TTL_SECONDS,
+    storage.maxPresignedUrlTtlSeconds ?? LIMITS.PRESIGNED_URL_TTL_SECONDS
+  );
+
   let missingBlobs: PresignedUploadTarget[];
   try {
     missingBlobs = await withStorageGuard(() =>
       mapWithConcurrency(missingEntries, STORAGE_CONCURRENCY, async ({ blob, key }) => {
         const checksumBase64 = sha256HexToBase64(blob.hash);
         const putUrl = await storage.getPresignedPutUrl(key, {
-          expiresInSeconds: LIMITS.PRESIGNED_URL_TTL_SECONDS,
+          expiresInSeconds: urlTtlSeconds,
           contentType: "application/octet-stream",
           contentLength: blob.size,
           ...(requiresPutChecksumHeader ? { checksumSha256Base64: checksumBase64 } : {}),
@@ -668,7 +674,7 @@ export async function initPush(params: {
           hash: blob.hash,
           size: blob.size,
           putUrl,
-          expiresInSeconds: LIMITS.PRESIGNED_URL_TTL_SECONDS,
+          expiresInSeconds: urlTtlSeconds,
           requiredHeaders,
         };
       })
@@ -762,13 +768,41 @@ function assertSessionManifestMatches(params: {
   }
 }
 
+let blobOversizeRejectionsTotal = 0;
+
+export function getBlobOversizeRejectionCount(): number {
+  return blobOversizeRejectionsTotal;
+}
+
+function recordOversizeBlobRejection(params: {
+  repoId: string;
+  hash: string;
+  declaredSize: number;
+  actualSize: number;
+}): void {
+  blobOversizeRejectionsTotal += 1;
+  logger.warn(
+    {
+      event: "storage.blob_oversize_rejected",
+      metric: "reposphere_blob_oversize_rejections_total",
+      count: blobOversizeRejectionsTotal,
+      repoId: params.repoId,
+      hash: params.hash,
+      declaredSize: params.declaredSize,
+      actualSize: params.actualSize,
+    },
+    "Rejected uploaded blob exceeding declared size"
+  );
+}
+
 async function verifyStreamedBlobIntegrity(params: {
   storage: StorageProvider;
+  repoId: string;
   key: string;
   expectedHash: string;
   declaredSize: number;
 }): Promise<number> {
-  const { storage, key, expectedHash, declaredSize } = params;
+  const { storage, repoId, key, expectedHash, declaredSize } = params;
   const maxAllowedBytes = Math.min(declaredSize, LIMITS.MAX_FILE_SIZE_BYTES);
   const hasher = crypto.createHash("sha256");
   let streamedBytes = 0;
@@ -791,12 +825,24 @@ async function verifyStreamedBlobIntegrity(params: {
             : Buffer.from(rawChunk);
         streamedBytes += chunk.byteLength;
         if (streamedBytes > LIMITS.MAX_FILE_SIZE_BYTES) {
+          recordOversizeBlobRejection({
+            repoId,
+            hash: expectedHash,
+            declaredSize,
+            actualSize: streamedBytes,
+          });
           throw ApiError.badRequest(
             "FILE_TOO_LARGE",
             `Uploaded blob ${expectedHash} exceeds max file size (${LIMITS.MAX_FILE_SIZE_BYTES} bytes)`
           );
         }
         if (streamedBytes > maxAllowedBytes) {
+          recordOversizeBlobRejection({
+            repoId,
+            hash: expectedHash,
+            declaredSize,
+            actualSize: streamedBytes,
+          });
           throw ApiError.badRequest(
             "BLOB_SIZE_MISMATCH",
             `Uploaded blob ${expectedHash} size exceeds declared size (${declaredSize})`
@@ -820,12 +866,26 @@ async function verifyStreamedBlobIntegrity(params: {
     }
     streamedBytes = buf.byteLength;
     if (streamedBytes > LIMITS.MAX_FILE_SIZE_BYTES) {
+      recordOversizeBlobRejection({
+        repoId,
+        hash: expectedHash,
+        declaredSize,
+        actualSize: streamedBytes,
+      });
       throw ApiError.badRequest(
         "FILE_TOO_LARGE",
         `Uploaded blob ${expectedHash} exceeds max file size (${LIMITS.MAX_FILE_SIZE_BYTES} bytes)`
       );
     }
     if (streamedBytes !== declaredSize) {
+      if (streamedBytes > declaredSize) {
+        recordOversizeBlobRejection({
+          repoId,
+          hash: expectedHash,
+          declaredSize,
+          actualSize: streamedBytes,
+        });
+      }
       throw ApiError.badRequest(
         "BLOB_SIZE_MISMATCH",
         `Uploaded blob ${expectedHash} size (${streamedBytes}) does not match declared size (${declaredSize})`
@@ -1021,6 +1081,12 @@ export async function finalizePush(params: {
           );
         }
         if (head.sizeBytes > LIMITS.MAX_FILE_SIZE_BYTES) {
+          recordOversizeBlobRejection({
+            repoId,
+            hash,
+            declaredSize,
+            actualSize: head.sizeBytes,
+          });
           await storage.delete(key).catch(() => undefined);
           throw ApiError.badRequest(
             "FILE_TOO_LARGE",
@@ -1028,6 +1094,14 @@ export async function finalizePush(params: {
           );
         }
         if (head.sizeBytes !== declaredSize) {
+          if (head.sizeBytes > declaredSize) {
+            recordOversizeBlobRejection({
+              repoId,
+              hash,
+              declaredSize,
+              actualSize: head.sizeBytes,
+            });
+          }
           await storage.delete(key).catch(() => undefined);
           throw ApiError.badRequest(
             "BLOB_SIZE_MISMATCH",
@@ -1053,6 +1127,7 @@ export async function finalizePush(params: {
           try {
             const verifiedSize = await verifyStreamedBlobIntegrity({
               storage,
+              repoId,
               key,
               expectedHash: hash,
               declaredSize,
@@ -1367,17 +1442,22 @@ export async function getBlobDownloadUrls(params: {
     }
   }
 
+  const urlTtlSeconds = Math.min(
+    LIMITS.PRESIGNED_URL_TTL_SECONDS,
+    storage.maxPresignedUrlTtlSeconds ?? LIMITS.PRESIGNED_URL_TTL_SECONDS
+  );
+
   const urls = await withStorageGuard(() =>
     mapWithConcurrency(uniqueHashes, STORAGE_CONCURRENCY, async (hash) => {
       const key = buildBlobObjectKey(repoId, hash);
       const getUrl = await storage.getPresignedGetUrl(key, {
-        expiresInSeconds: LIMITS.PRESIGNED_URL_TTL_SECONDS,
+        expiresInSeconds: urlTtlSeconds,
       });
       return {
         hash,
         sizeBytes: blobMap.get(hash)!,
         getUrl,
-        expiresInSeconds: LIMITS.PRESIGNED_URL_TTL_SECONDS,
+        expiresInSeconds: urlTtlSeconds,
       };
     })
   );

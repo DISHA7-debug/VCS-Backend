@@ -26,7 +26,12 @@ import {
   createStorageProviderFromEnv,
 } from "../src/services/storage";
 import { deleteRepositoryByDoc } from "../src/modules/repos/repos.service";
-import { finalizePush, initPush } from "../src/modules/vcs/transfer.service";
+import { logger } from "../src/config/logger";
+import {
+  finalizePush,
+  getBlobOversizeRejectionCount,
+  initPush,
+} from "../src/modules/vcs/transfer.service";
 
 const AZURITE_CONN_STRING =
   process.env.AZURE_STORAGE_CONNECTION_STRING || "UseDevelopmentStorage=true";
@@ -139,9 +144,10 @@ describe("AzureBlobStorageProvider & finalized SHA-256 integrity against Azurite
     });
     const parsedPut = new URL(putUrl);
     expect(parsedPut.pathname).toContain(`/${ISOLATED_CONTAINER}/repos/${repoId}/objects/${hash}`);
-    expect(parsedPut.searchParams.get("sp")).toBe("cw");
-    expect(parseSasExpirySeconds(putUrl)).toBeLessThanOrEqual(600);
-    expect(parseSasExpirySeconds(putUrl)).toBeGreaterThan(500);
+    expect(parsedPut.searchParams.get("sr")).toBe("b");
+    expect(parsedPut.searchParams.get("sp")).toBe("w");
+    expect(parseSasExpirySeconds(putUrl)).toBeLessThanOrEqual(300);
+    expect(parseSasExpirySeconds(putUrl)).toBeGreaterThan(200);
 
     const putRes = await fetch(putUrl, {
       method: "PUT",
@@ -149,6 +155,10 @@ describe("AzureBlobStorageProvider & finalized SHA-256 integrity against Azurite
       body: payload,
     });
     expect(putRes.ok).toBe(true);
+
+    // Write-only upload SAS must reject reads
+    const readWithWriteSas = await fetch(putUrl);
+    expect(readWithWriteSas.status).toBe(403);
 
     // Private container check: direct URL without SAS must be rejected (404 ResourceNotFound / 401)
     const anonymousUrl = `${parsedPut.origin}${parsedPut.pathname}`;
@@ -161,10 +171,16 @@ describe("AzureBlobStorageProvider & finalized SHA-256 integrity against Azurite
     expect(headMeta?.sizeBytes).toBe(payload.byteLength);
     expect(headMeta?.checksumSha256).toBeUndefined();
 
-    // Read-only SAS (<=600s) downloads exact payload and rejects writes
+    // Read-only single-blob SAS (<=300s) downloads exact payload and rejects writes
     const getUrl = await provider.getPresignedGetUrl(key, { expiresInSeconds: 300 });
-    expect(new URL(getUrl).searchParams.get("sp")).toBe("r");
+    const parsedGet = new URL(getUrl);
+    expect(parsedGet.searchParams.get("sr")).toBe("b");
+    expect(parsedGet.searchParams.get("sp")).toBe("r");
     expect(parseSasExpirySeconds(getUrl)).toBeLessThanOrEqual(300);
+
+    // >300s TTL must be rejected for Azure SAS
+    await expect(provider.getPresignedPutUrl(key, { expiresInSeconds: 301 })).rejects.toThrow();
+    await expect(provider.getPresignedGetUrl(key, { expiresInSeconds: 301 })).rejects.toThrow();
 
     const getRes = await fetch(getUrl);
     expect(getRes.ok).toBe(true);
@@ -282,7 +298,9 @@ describe("AzureBlobStorageProvider & finalized SHA-256 integrity against Azurite
     const repoAfterBad = await RepositoryModel.findById(repoId).lean();
     expect(repoAfterBad?.sizeBytes).toBe(0);
 
-    // 2. Mismatched length uploaded under valid SAS -> must reject, delete, and release quota
+    // 2. Oversized / mismatched length uploaded under valid SAS -> must reject, delete, release quota, and log/count metric
+    const oversizeCountBefore = getBlobOversizeRejectionCount();
+    const warnSpy = vi.spyOn(logger, "warn");
     const initLen = await initPush({
       repo,
       actorId: ownerId,
@@ -294,11 +312,13 @@ describe("AzureBlobStorageProvider & finalized SHA-256 integrity against Azurite
         commits: commitsPayload,
       },
     });
-    await fetch(initLen.missingBlobs[0]!.putUrl, {
+    expect(initLen.missingBlobs[0]?.expiresInSeconds).toBe(300);
+    const lenPutRes = await fetch(initLen.missingBlobs[0]!.putUrl, {
       method: "PUT",
       headers: initLen.missingBlobs[0]!.requiredHeaders,
       body: Buffer.concat([goodBytes, Buffer.from("-extra-bytes")]),
     });
+    expect(lenPutRes.ok).toBe(true);
     await expect(
       finalizePush({
         repo,
@@ -315,6 +335,15 @@ describe("AzureBlobStorageProvider & finalized SHA-256 integrity against Azurite
     ).rejects.toMatchObject({ statusCode: 400, code: "BLOB_SIZE_MISMATCH" });
     expect(await provider.head(key)).toBeNull();
     expect((await RepositoryModel.findById(repoId).lean())?.sizeBytes).toBe(0);
+    expect(getBlobOversizeRejectionCount()).toBe(oversizeCountBefore + 1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "storage.blob_oversize_rejected",
+        metric: "reposphere_blob_oversize_rejections_total",
+      }),
+      expect.stringContaining("exceeding declared size")
+    );
+    warnSpy.mockRestore();
 
     // 3. Valid upload succeeds cleanly and commits metadata
     const initGood = await initPush({

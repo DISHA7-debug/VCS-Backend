@@ -327,9 +327,14 @@ export async function readRepoBlob(params: {
   const key = buildBlobObjectKey(repoId, entry.blob);
   const filename = sanitizeAttachmentFilename(entry.path);
 
+  const urlTtlSeconds = Math.min(
+    LIMITS.PRESIGNED_URL_TTL_SECONDS,
+    storage.maxPresignedUrlTtlSeconds ?? LIMITS.PRESIGNED_URL_TTL_SECONDS
+  );
+
   const buildPresignedPayload = async (binary: boolean | null) => {
     const getUrl = await storage.getPresignedGetUrl(key, {
-      expiresInSeconds: LIMITS.PRESIGNED_URL_TTL_SECONDS,
+      expiresInSeconds: urlTtlSeconds,
       responseContentDisposition: `attachment; filename="${filename}"`,
       responseContentType: "application/octet-stream",
     });
@@ -344,7 +349,7 @@ export async function readRepoBlob(params: {
       binary,
       filename,
       getUrl,
-      expiresInSeconds: LIMITS.PRESIGNED_URL_TTL_SECONDS,
+      expiresInSeconds: urlTtlSeconds,
     };
   };
 

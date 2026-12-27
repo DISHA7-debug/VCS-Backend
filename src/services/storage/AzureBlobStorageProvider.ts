@@ -25,8 +25,9 @@ import {
 const CONTAINER_NAME_REGEX = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/;
 const ACCOUNT_NAME_REGEX = /^[a-z0-9]{3,24}$/;
 const LOCAL_EMULATOR_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "azurite"]);
+const MAX_AZURE_SAS_TTL_SECONDS = 300;
 const DELEGATION_KEY_TTL_MS = 60 * 60 * 1000;
-const DELEGATION_KEY_REFRESH_BUFFER_MS = 2 * 60 * 1000;
+const DELEGATION_KEY_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 const DELETE_CONCURRENCY = 20;
 
 export interface AzureBlobStorageConfig {
@@ -101,8 +102,8 @@ export function buildAzureBlobServiceUrl(accountName: string, endpoint?: string)
  * Azure Blob Storage backend behind the provider-neutral StorageProvider interface.
  *
  * Production mode authenticates with Managed Identity / DefaultAzureCredential and signs
- * short-lived User Delegation SAS tokens (<= 600s, zero account keys). Connection-string
- * Shared Key signing is allowed only for local Azurite emulator dev/testing.
+ * short-lived User Delegation SAS tokens (<= 300s, single-blob scoped, zero account keys).
+ * Connection-string Shared Key signing is allowed only for local Azurite emulator dev/testing.
  *
  * Note on integrity and length enforcement:
  * Per Microsoft Learn Azure Blob Storage REST docs, Put Blob supports only Content-MD5 or
@@ -113,6 +114,7 @@ export function buildAzureBlobServiceUrl(accountName: string, endpoint?: string)
  */
 export class AzureBlobStorageProvider implements StorageProvider {
   public readonly enforcesUploadChecksumOnPut = false;
+  public readonly maxPresignedUrlTtlSeconds = MAX_AZURE_SAS_TTL_SECONDS;
   public readonly containerName: string;
   public readonly accountName: string;
   public readonly authMode: "user-delegation" | "shared-key-local";
@@ -381,7 +383,7 @@ export class AzureBlobStorageProvider implements StorageProvider {
 
   async getPresignedPutUrl(key: string, options: PresignedPutOptions = {}): Promise<string> {
     const validKey = assertValidBlobKey(key);
-    const expiresIn = resolvePresignedExpiry(options.expiresInSeconds);
+    const expiresIn = resolvePresignedExpiry(options.expiresInSeconds, MAX_AZURE_SAS_TTL_SECONDS);
 
     if (
       options.contentLength !== undefined &&
@@ -400,7 +402,7 @@ export class AzureBlobStorageProvider implements StorageProvider {
     const sasOptions = {
       containerName: this.containerName,
       blobName: validKey,
-      permissions: BlobSASPermissions.parse("cw"),
+      permissions: BlobSASPermissions.parse("w"),
       expiresOn,
       protocol: this.resolveProtocol(),
       ...(options.contentType ? { contentType: options.contentType } : {}),
@@ -419,7 +421,7 @@ export class AzureBlobStorageProvider implements StorageProvider {
 
   async getPresignedGetUrl(key: string, options: PresignedGetOptions = {}): Promise<string> {
     const validKey = assertValidBlobKey(key);
-    const expiresIn = resolvePresignedExpiry(options.expiresInSeconds);
+    const expiresIn = resolvePresignedExpiry(options.expiresInSeconds, MAX_AZURE_SAS_TTL_SECONDS);
 
     await this.ensurePrivateContainer();
     const blobClient = this.containerClient.getBlockBlobClient(validKey);

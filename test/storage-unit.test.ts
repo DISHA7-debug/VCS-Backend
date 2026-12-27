@@ -206,17 +206,19 @@ describe("Task 1.10 (Unit): StorageProvider key builder, expiry caps, and S3Stor
       .mockResolvedValue({ contentLength: 12, contentType: "text/plain" });
     const blobUrl = `https://reposphereprod.blob.core.windows.net/reposphere-blobs/${key}`;
 
+    const getDelegationKeyMock = vi.fn().mockImplementation(async () => ({
+      signedObjectId: "00000000-0000-0000-0000-000000000001",
+      signedTenantId: "00000000-0000-0000-0000-000000000002",
+      signedStartsOn: new Date(Date.now() - 60_000),
+      signedExpiresOn: new Date(Date.now() + 60 * 60_000),
+      signedService: "b",
+      signedVersion: "2024-11-04",
+      value: Buffer.from("unit-test-delegation-hmac-secret").toString("base64"),
+    }));
+
     const mockServiceClient = {
       accountName: "reposphereprod",
-      getUserDelegationKey: vi.fn().mockResolvedValue({
-        signedObjectId: "00000000-0000-0000-0000-000000000001",
-        signedTenantId: "00000000-0000-0000-0000-000000000002",
-        signedStartsOn: new Date(Date.now() - 60_000),
-        signedExpiresOn: new Date(Date.now() + 60 * 60_000),
-        signedService: "b",
-        signedVersion: "2024-11-04",
-        value: Buffer.from("unit-test-delegation-hmac-secret").toString("base64"),
-      }),
+      getUserDelegationKey: getDelegationKeyMock,
       getContainerClient: vi.fn().mockReturnValue({
         url: "https://reposphereprod.blob.core.windows.net/reposphere-blobs",
         exists: existsMock,
@@ -230,13 +232,14 @@ describe("Task 1.10 (Unit): StorageProvider key builder, expiry caps, and S3Stor
 
     const generateSasSpy = vi.fn(
       (vals: {
+        blobName?: string;
         permissions?: BlobSASPermissions;
         protocol?: SASProtocol;
         contentDisposition?: string;
       }) =>
         ({
           toString: () =>
-            `sp=${vals.permissions?.toString() ?? ""}&spr=${vals.protocol ?? ""}${vals.contentDisposition ? `&rscd=${encodeURIComponent(vals.contentDisposition)}` : ""}`,
+            `blob=${vals.blobName ?? ""}&sp=${vals.permissions?.toString() ?? ""}&spr=${vals.protocol ?? ""}${vals.contentDisposition ? `&rscd=${encodeURIComponent(vals.contentDisposition)}` : ""}`,
         }) as ReturnType<typeof import("@azure/storage-blob").generateBlobSASQueryParameters>
     );
 
@@ -254,6 +257,7 @@ describe("Task 1.10 (Unit): StorageProvider key builder, expiry caps, and S3Stor
     );
 
     expect(azureProvider.enforcesUploadChecksumOnPut).toBe(false);
+    expect(azureProvider.maxPresignedUrlTtlSeconds).toBe(300);
     expect(azureProvider.getRequiredPutHeaders()).toEqual({
       "Content-Type": "application/octet-stream",
       "x-ms-blob-type": "BlockBlob",
@@ -264,28 +268,58 @@ describe("Task 1.10 (Unit): StorageProvider key builder, expiry caps, and S3Stor
       contentLength: 12,
       contentType: "application/octet-stream",
     });
-    expect(putUrl).toContain("sp=cw");
+    expect(putUrl).toContain(`blob=${key}`);
+    expect(putUrl).toContain("sp=w");
+    expect(putUrl).not.toContain("sp=cw");
     expect(putUrl).toContain("spr=https");
 
-    // Second SAS call reuses cached UserDelegationKey without calling Entra again
-    const getUrl = await azureProvider.getPresignedGetUrl(key, {
-      expiresInSeconds: 120,
-      responseContentDisposition: 'attachment; filename="blob.bin"',
-    });
+    // Concurrent & subsequent SAS calls reuse cached UserDelegationKey without calling Entra again
+    const [getUrl] = await Promise.all([
+      azureProvider.getPresignedGetUrl(key, {
+        expiresInSeconds: 120,
+        responseContentDisposition: 'attachment; filename="blob.bin"',
+      }),
+      azureProvider.getPresignedPutUrl(key),
+    ]);
+    expect(getUrl).toContain(`blob=${key}`);
     expect(getUrl).toContain("sp=r");
     expect(getUrl).toContain("spr=https");
     expect(getUrl).toContain("rscd=attachment");
-    expect(mockServiceClient.getUserDelegationKey).toHaveBeenCalledTimes(1);
+    expect(getDelegationKeyMock).toHaveBeenCalledTimes(1);
+
+    // Near-expiry key (< 5m buffer remaining) refreshes once before issuing new SAS
+    const expiringProvider = new AzureBlobStorageProvider(
+      { accountName: "reposphereprod", containerName: "reposphere-blobs" },
+      {
+        serviceClient: mockServiceClient,
+        generateSas:
+          generateSasSpy as unknown as typeof import("@azure/storage-blob").generateBlobSASQueryParameters,
+        isProduction: true,
+      }
+    );
+    getDelegationKeyMock.mockClear();
+    getDelegationKeyMock.mockResolvedValueOnce({
+      signedObjectId: "00000000-0000-0000-0000-000000000001",
+      signedTenantId: "00000000-0000-0000-0000-000000000002",
+      signedStartsOn: new Date(Date.now() - 55 * 60_000),
+      signedExpiresOn: new Date(Date.now() + 90_000), // < 5m refresh buffer
+      signedService: "b",
+      signedVersion: "2024-11-04",
+      value: Buffer.from("unit-test-delegation-hmac-secret").toString("base64"),
+    });
+    await expiringProvider.getPresignedPutUrl(key, { expiresInSeconds: 60 });
+    await expiringProvider.getPresignedPutUrl(key, { expiresInSeconds: 180 });
+    expect(getDelegationKeyMock).toHaveBeenCalledTimes(2);
 
     // Container must be created Private without public access modifier
     expect(createIfNotExistsMock).toHaveBeenCalledWith();
 
-    // Expiry > 600s and out-of-range contentLength must reject cleanly
+    // Expiry > 300s and out-of-range contentLength must reject cleanly
     await expect(
-      azureProvider.getPresignedPutUrl(key, { expiresInSeconds: 601 })
+      azureProvider.getPresignedPutUrl(key, { expiresInSeconds: 301 })
     ).rejects.toThrow();
     await expect(
-      azureProvider.getPresignedGetUrl(key, { expiresInSeconds: 601 })
+      azureProvider.getPresignedGetUrl(key, { expiresInSeconds: 301 })
     ).rejects.toThrow();
     await expect(
       azureProvider.getPresignedPutUrl(key, { contentLength: 60 * 1024 * 1024 })
