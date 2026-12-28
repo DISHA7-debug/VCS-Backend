@@ -1,40 +1,72 @@
-# RepoSphere Backend
+# RepoSphere Backend & CLI
 
-![CI](https://github.com/DISHA7-debug/VCS-Backend/actions/workflows/ci.yml/badge.svg)
-![Docker GHCR](https://github.com/DISHA7-debug/VCS-Backend/actions/workflows/docker-ghcr.yml/badge.svg)
+[![CI](https://github.com/DISHA7-debug/VCS-Backend/actions/workflows/ci.yml/badge.svg)](https://github.com/DISHA7-debug/VCS-Backend/actions/workflows/ci.yml)
+[![Docker GHCR](https://github.com/DISHA7-debug/VCS-Backend/actions/workflows/docker-ghcr.yml/badge.svg)](https://github.com/DISHA7-debug/VCS-Backend/actions/workflows/docker-ghcr.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg)](./LICENSE)
 
-Content-addressed, Git-inspired version control API built with **TypeScript**, **Node.js**, **Express**, **MongoDB**, **Redis**, **BullMQ**, **Socket.IO**, and pluggable **Azure Blob / AWS S3 / Cloudflare R2 / MinIO** object storage.
+**A content-addressed, Git-inspired version control backend and CLI engineered with TypeScript, Express 5, MongoDB, Redis, BullMQ, Socket.IO, and pluggable direct-to-object-storage transfers.**
+
+RepoSphere stores every blob, byte-sorted directory tree, and commit deterministically via SHA-256 across both CLI (`@disha7-debug/reposphere`) and server (`@reposphere/core`), offloads binary object transfers directly to Azure Blob Storage / AWS S3 / Cloudflare R2 / MinIO via time-limited signed URLs, and updates branch pointers atomically using Compare-and-Swap (`expectedOldHead`) in MongoDB.
 
 ---
 
-## Live Links & Interactive API Docs
+## Live Links & Companion Repository
 
-- **Live Web App (Vercel + Same-Origin `/api/v1` Proxy):** [https://vcs-frontend-five.vercel.app](https://vcs-frontend-five.vercel.app)
-- **Live API (Azure Container Apps, East Asia):** [https://ca-reposphere-api.yellowbeach-06877e84.eastasia.azurecontainerapps.io](https://ca-reposphere-api.yellowbeach-06877e84.eastasia.azurecontainerapps.io)
-- **API Reference:** `GET /docs` (Swagger UI) and `GET /docs/openapi.json`
+- **Web Application:** [vcs-frontend-five.vercel.app](https://vcs-frontend-five.vercel.app)
+- **Production API Origin:** [ca-reposphere-api.yellowbeach-06877e84.eastasia.azurecontainerapps.io](https://ca-reposphere-api.yellowbeach-06877e84.eastasia.azurecontainerapps.io)
+- **Interactive API Docs:** `/docs` (Swagger UI) & `/docs/openapi.json` (OpenAPI 3.0.3)
 - **Frontend Repository:** [DISHA7-debug/VCS-Frontend](https://github.com/DISHA7-debug/VCS-Frontend)
 
-> **Demo Walkthrough:** *Slot reserved for 2–3 minute walkthrough video / terminal CLI recording once final container image revision is deployed.*
+---
+
+## Table of Contents
+
+- [Core Capabilities](#core-capabilities)
+- [System Architecture](#system-architecture)
+- [Data Model](#data-model)
+- [CLI Quick Reference](#cli-quick-reference)
+- [API Overview](#api-overview)
+- [Design Choices & Trade-Offs](#design-choices--trade-offs)
+- [Security Architecture](#security-architecture)
+- [Performance & Quality Verification](#performance--quality-verification)
+- [Local Quickstart](#local-quickstart)
+- [Environment Configuration](#environment-configuration)
+- [Project Structure](#project-structure)
+- [Roadmap](#roadmap)
+- [Contributing, Security & License](#contributing-security--license)
 
 ---
 
-## Architecture
+## Core Capabilities
+
+- **Content-Addressed VCS Engine (`@reposphere/core`):** Identical SHA-256 hashing across CLI and backend for blobs, raw-UTF-8 byte-sorted trees, and canonical commits, with server-side hash recomputation and path-traversal validation.
+- **Direct Presigned Object Transfers:** Two-phase push (`push/init` -> direct storage PUT -> `push/finalize`) deduplicates blobs per repository, reserves user and repo storage quotas atomically, and streams nothing through Node.js API memory.
+- **Atomic Branch & Pull Request Merges:** Compare-and-Swap branch updates (`expectedOldHead`) prevent lost updates under concurrent pushes and power fast-forward Pull Request merges cleanly via ancestry walks.
+- **Authentication & Access Control:** `15m` in-memory JWTs, rotating `HttpOnly; SameSite=Lax` refresh token families with race-window tolerance and reuse revocation, scoped HMAC-hashed Personal Access Tokens (`rsp_...`), and `404` resource hiding on private repositories.
+- **Collaboration & Real-Time Updates:** Repositories, branches, file trees, inline diffs, issues with labels and threaded comments, stars, user follows, platform search (`/api/v1/search`), contribution heatmaps, and authenticated Socket.IO notifications.
+- **Scale & Observability:** Gzip HTTP compression, pooled MongoDB connections, explicit index migrations (`npm run db:indexes`), Redis read-through caching and distributed rate limits with automatic DB/memory fallback, BullMQ worker queues (`src/worker.ts`), `/healthz`, `/readyz`, Prometheus `/metrics`, and optional Sentry capture.
+
+---
+
+## System Architecture
 
 ```mermaid
 flowchart TB
-  Client[Browser SPA / CLI] -->|HTTPS REST & Presigned Transfer Metadata| Proxy[Vercel Same-Origin /api/v1 Rewrite]
+  Client[Browser SPA / CLI] -->|HTTPS REST & Push Metadata| Proxy[Vercel Same-Origin /api/v1 Proxy]
   Client -->|Authenticated Socket.IO JWT| API
-  Proxy --> API[Express 5 TypeScript API on Azure Container Apps]
-  Client -->|Direct Presigned PUT/GET Blob Bytes| Store[(Azure Blob / S3 / R2 / MinIO)]
+  Proxy --> API[Express 5 TypeScript API]
+  Client -->|Direct Presigned / SAS PUT & GET| Store[(Azure Blob / S3 / R2 / MinIO)]
 
-  API -->|Mongoose Models & CAS Branch Updates| Mongo[(MongoDB Atlas)]
-  API -->|Read-through Cache + Rate Limit Store + Pub/Sub| Redis[(Redis 7)]
-  API -->|Enqueue Email & Maintenance Jobs| Queue[BullMQ Worker]
-  Queue -->|SMTP Email| Mail[Brevo / Mailpit]
-  Queue -->|Finalize / Orphan Sweep| Store
+  API -->|Pooled Mongoose + CAS Updates| Mongo[(MongoDB)]
+  API -->|Read-Through Cache & Rate Limits| Redis[(Redis 7, Optional)]
+  API -->|Async Email & Sweep Jobs| Queue[BullMQ Worker]
+  Queue -->|SMTP| Mail[Brevo / Mailpit]
+  Queue -->|Orphan Cleanup| Store
 ```
 
-## Entity-Relationship Model
+---
+
+## Data Model
 
 ```mermaid
 erDiagram
@@ -44,7 +76,7 @@ erDiagram
   USER ||--o{ STAR : stars
   USER ||--o{ FOLLOW : follows
   USER ||--o{ NOTIFICATION : receives
-  USER ||--o{ ACTIVITY_DAILY : records
+  USER ||--o{ ACTIVITY_DAILY : logs
   REPOSITORY ||--o{ BRANCH : has
   REPOSITORY ||--o{ COMMIT : stores
   REPOSITORY ||--o{ REPO_BLOB : tracks
@@ -56,92 +88,150 @@ erDiagram
 
 ---
 
-## Tech Stack & Trade-Offs
+## CLI Quick Reference
 
-| Layer | Choice | Why Chosen & Trade-Off |
+Built in `cli/` as `@disha7-debug/reposphere`:
+
+```bash
+reposphere login --api http://localhost:3002 --token-stdin
+reposphere init --remote http://localhost:3002/<owner>/<repo> --branch main
+reposphere add README.md src/
+reposphere status
+reposphere commit -m "feat: initial commit"
+reposphere branch feature-branch && reposphere checkout feature-branch
+reposphere push main
+reposphere pull main
+reposphere clone http://localhost:3002/<owner>/<repo> ./target-dir
+reposphere log
+reposphere diff
+```
+
+---
+
+## API Overview
+
+Interactive Swagger UI is served at `/docs` and OpenAPI JSON at `/docs/openapi.json`.
+
+| Domain | Endpoints | Highlights |
 | --- | --- | --- |
-| **Core Engine** | Workspace `@reposphere/core` (SHA-256 blobs, byte-sorted trees, commits) | Shared identically between CLI and server so hashes never drift. Simpler than Git packfiles; trades delta compression for clear per-blob presigned deduplication. |
-| **Object Storage** | Provider interface (`azure` \| `s3` \| `r2` \| `minio`) | Blob bytes stream directly between client and object storage via time-limited SAS/presigned URLs (never through the API process). Azure Blob SAS cannot enforce exact Content-Length on PUT, so `push/finalize` verifies size and SHA-256 before committing metadata and rolls back quota on mismatch. |
-| **Database** | MongoDB + Mongoose (`MONGO_AUTO_INDEX=false` + `npm run db:indexes`) | Flexible metadata schemas + atomic `findOneAndUpdate` Compare-and-Swap (`expectedOldHead`) on `Branch` without multi-row locks. Explicit index sync prevents surprise index builds during production cold starts. |
-| **Auth & Tokens** | Short-lived in-memory JWT (`15m`) + rotating `HttpOnly` refresh families + `rsp_` PATs | Prevents XSS credential theft via Web Storage while preserving multi-tab silent refresh race tolerance (`REFRESH_RACE_WINDOW_MS`) and reuse-triggered family revocation. |
-| **Scale & Jobs** | Optional Redis 7 (`ioredis`, `rate-limit-redis`, BullMQ worker) | Read-through Explore caching and distributed rate limits degrade cleanly to MongoDB/in-memory stores if Redis is unavailable; email dispatches inline when worker mode is off. |
-| **Observability** | Pino JSON logs, `/healthz`, `/readyz`, Prometheus `/metrics`, optional Sentry | Zero-overhead Sentry exception hook with header scrubbing (`authorization`, `cookie`) and `requestId` correlation on every log and JSON error response. |
+| **Observability & Docs** | `/healthz`, `/readyz`, `/metrics`, `/docs`, `/docs/openapi.json` | Liveness, Mongo/Storage/Redis readiness, Prometheus exposition |
+| **Auth & Sessions** | `/api/v1/auth/*` (`register`, `verify-email`, `login`, `refresh`, `logout`, `logout-all`, `forgot-password`, `reset-password`), `/api/v1/me/sessions` | Argon2id password hashing, rotating refresh cookie families, anti-enumeration notices |
+| **Users & PATs** | `/api/v1/me`, `/api/v1/me/tokens`, `/api/v1/users/:username/*` | Quotas, HTTPS avatar URL validation, scoped PATs, followers/following, UTC commit heatmap |
+| **Repositories** | `/api/v1/repos`, `/api/v1/repos/:owner/:name/*` | Capped cursor pagination, collaborator ACLs, `star`/`unstargazers`, `404` private repo isolation |
+| **VCS Engine** | `.../push/init`, `.../push/finalize`, `.../branches`, `.../tree/:ref`, `.../blob/:ref/*`, `.../commits`, `.../compare/:range` | Direct-to-storage presigned transfers, immutable Redis caching, byte-for-byte clone verification |
+| **Issues & Pull Requests** | `.../issues`, `.../issues/:number/comments`, `.../pulls`, `.../pulls/:number/merge` | Labels, comments, fast-forward PR merges with `409 NON_FAST_FORWARD` conflict detection |
+| **Search & Realtime** | `/api/v1/search`, `/api/v1/notifications`, Socket.IO | Escaped regex/indexed repo + user search, live `user:<id>` notification rooms |
 
 ---
 
-## Security Highlights
+## Design Choices & Trade-Offs
 
-- **Zero Web-Storage Credentials:** Access tokens stay strictly in memory; refresh cookies are `HttpOnly; SameSite=Lax`, rotated on every refresh with atomic reuse detection; `rs_session` acts as a non-secret hint cookie with configurable `COOKIE_DOMAIN`.
-- **404 Private Resource Isolation:** Unauthenticated or non-member requests for private repositories, branches, commits, trees, blobs, issues, or pull requests return `404 NOT_FOUND` instead of `403` to prevent repository enumeration.
-- **No Trust in Client Hashes or Paths:** Server validates relative POSIX paths, rejects `\n`/`\r`/`\0`/`..`/`.reposphere`, recomputes tree and commit SHA-256 hashes, enforces per-repo & per-user quotas atomically, and checks email verification before public repo publishing.
-- **CSP & Sanitization:** Helmet (`default-src 'none'` on API endpoints, scoped CSP on `/docs`), `express-mongo-sanitize`-style prototype/operator stripping, zod strict input validation, CORS allowlist, and Gitleaks history scanning in CI.
-
----
-
-## Measured Performance & Test Coverage
-
-- **Automated Test Suite (`npm run test:coverage`):** **41 test files / 131 tests passing**, covering unit vectors, auth reuse races, IDOR matrix, MinIO + Azurite presigned transfers, CLI E2E, social/PRs, Socket.IO, Redis fallback, and OpenAPI/Sentry:
-  - **Statements:** `85.03%` | **Lines:** `86.26%` | **Functions:** `91.54%` | **Branches:** `69.12%`
-- **Local Throughput Benchmark ([`docs/perf/REPORT.md`](./docs/perf/REPORT.md)):** Measured locally on Node v26.0.0 + MongoDB + Redis (20 concurrent workers, 200 requests/endpoint via `npx tsx docs/perf/run-benchmark.ts`):
-  - `GET /healthz`: **3,563 RPS** (`p50: 2.49 ms`, `p95: 18.31 ms`)
-  - `GET /api/v1/repos?limit=20` (MongoDB only): **1,767 RPS** (`p50: 10.23 ms`, `p95: 16.94 ms`)
-  - `GET /api/v1/repos?limit=20` (Redis read-through): **5,801 RPS** (`p50: 3.23 ms`, `p95: 4.75 ms`)
-  - `GET /api/v1/search?q=demo&type=all`: **1,931 RPS** (`p50: 9.86 ms`, `p95: 14.39 ms`)
-  - MongoDB `.explain("executionStats")` confirmed `IXSCAN` (`visibility_1_createdAt_-1__id_-1` & `repo_1_number_1`) with `0 ms` execution time.
+| Layer | Implementation | Rationale & Trade-Off |
+| --- | --- | --- |
+| **Storage Provider** | Unified `StorageProvider` (`azure` \| `s3` \| `r2` \| `minio`) | Zero API bandwidth bottleneck for blob payloads. Azure Blob SAS cannot enforce upload length in headers, so `push/finalize` verifies size and SHA-256 checksums before committing metadata and releases quota on mismatch. |
+| **Database** | MongoDB + Mongoose (`MONGO_AUTO_INDEX=false` in prod) | Atomic single-document CAS (`findOneAndUpdate`) handles branch concurrency without distributed locks; explicit `npm run db:indexes` avoids cold-start index contention. Complex relational analytics would fit PostgreSQL better at larger scale. |
+| **Redis & Queues** | Optional `ioredis` + `rate-limit-redis` + BullMQ worker | Single-flight readiness (`ensureRedisReady`) + version-counter invalidation speed hot reads cleanly while failing open cleanly to MongoDB/memory if Redis is omitted or offline. |
+| **Auth** | In-memory JWT (`15m`) + `HttpOnly` refresh cookie + `rs_session` hint | Immune to `localStorage` XSS extraction while avoiding unauthenticated startup 401 noise on public pages. |
 
 ---
 
-## Quickstart (< 5 Commands)
+## Security Architecture
 
-Requires **Docker**, **Node.js `26.x`** (`.nvmrc`), and npm workspaces.
+- **Credential Isolation:** No tokens in Web Storage; `rsp_` PATs are HMAC-SHA256 hashed (`tokenHash`) and barred (`JWT_REQUIRED`) from creating or revoking other tokens/sessions.
+- **Private Repo Non-Enumeration:** Unauthorized requests to private repos and nested trees/commits/blobs/issues/PRs return `404 NOT_FOUND`.
+- **Transport & Input Hygiene:** Helmet (`default-src 'none'` on API endpoints, scoped CSP on `/docs`), strict CORS allowlist, trusted-proxy hop validation (`TRUST_PROXY`), operator sanitization, strict zod validation rejecting unknown keys, and CI Gitleaks secret scanning.
+
+---
+
+## Performance & Quality Verification
+
+- **Automated Test Suite (`npm run test:coverage`):** **41 test files / 132 tests passing** (unit vectors, auth rotation/race windows, IDOR matrix, MinIO + Azurite transfers, CLI E2E, social/PRs, Socket.IO, Redis fallback, OpenAPI/Sentry):
+  - **Statements:** `85.24%` | **Lines:** `86.47%` | **Functions:** `91.87%` | **Branches:** `69.21%`
+- **Production Mode Full-Stack Run (`NODE_ENV=production` + Redis + MinIO + MongoDB + Mailpit + CLI + Playwright):**
+  - Warm Redis read latencies: **1.16 ms** Explore (`/api/v1/repos`), **3.64 ms** repo tree, **3.81 ms** inline blob, **3.61 ms** compare diff, **1.72 ms** search, **9.17 ms** fast-forward PR merge (`0` console errors, `0` 5xx responses).
+- **Concurrent Throughput Benchmark ([`docs/perf/REPORT.md`](./docs/perf/REPORT.md), 20 workers, 200 reqs/endpoint):**
+  - `GET /healthz`: **3,378 RPS** (`p50: 2.74 ms`, `p95: 19.97 ms`)
+  - `GET /api/v1/repos?limit=20` (MongoDB only): **1,457 RPS** (`p50: 12.25 ms`, `p95: 22.21 ms`)
+  - `GET /api/v1/repos?limit=20` (Redis read-through): **4,420 RPS** (`p50: 4.19 ms`, `p95: 5.96 ms`)
+  - MongoDB `.explain("executionStats")`: confirmed `IXSCAN` (`visibility_1_createdAt_-1__id_-1` & `repo_1_number_1`) with `0 ms` DB execution time.
+- **Supply Chain:** `npm audit --omit=dev --audit-level=high` passes with **0 vulnerabilities**.
+
+---
+
+## Local Quickstart
+
+Requires **Docker** and **Node.js `26.x`** (`.nvmrc`).
 
 ```bash
 git clone https://github.com/DISHA7-debug/VCS-Backend.git && cd VCS-Backend
-cp .env.example .env   # fill JWT_ACCESS_SECRET and REFRESH_TOKEN_PEPPER (32+ chars)
-docker compose up -d   # starts MongoDB, MinIO, Redis, Mailpit, and Azurite
+cp .env.example .env                 # set 32+ char JWT_ACCESS_SECRET & REFRESH_TOKEN_PEPPER
+docker compose up -d                 # starts MongoDB, MinIO, Redis, Mailpit, and Azurite
 npm install && npm run seed:demo -- --allow-demo
-npm run dev            # API on http://localhost:3002 (docs at /docs)
+npm run dev                          # starts API on http://localhost:3002 (Swagger at /docs)
 ```
 
-> Or run infrastructure + API + BullMQ worker together with Docker Compose profiles: `docker compose --profile app up -d`.
+Optional worker and full-stack Compose modes:
+
+```bash
+npm run dev:worker                   # BullMQ background email + maintenance worker
+docker compose --profile app up -d   # containerized API + worker alongside infra
+```
+
+Run checks locally:
+
+```bash
+npm run lint && npm run format:check && npm run typecheck && npm run test:coverage && npm run build
+```
+
+---
+
+## Environment Configuration
+
+See [`.env.example`](./.env.example) for the complete template. Key groups:
+
+- **Core Server:** `NODE_ENV`, `PORT`, `APP_URL`, `API_URL`, `CORS_ORIGINS`, `TRUST_PROXY`, `COOKIE_DOMAIN`
+- **Database:** `MONGODB_URI`, `MONGO_AUTO_INDEX` (`false` recommended in production + run `npm run db:indexes`)
+- **Security & Quotas:** `JWT_ACCESS_SECRET`, `REFRESH_TOKEN_PEPPER`, `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL_DAYS`, `REFRESH_RACE_WINDOW_MS`, `REPO_QUOTA_BYTES`, `USER_QUOTA_BYTES`, `REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS`
+- **Object Storage (`STORAGE_PROVIDER`):** `minio` / `s3` / `r2` (`S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, AWS credentials) or `azure` (`AZURE_STORAGE_CONTAINER` + `AZURE_STORAGE_ACCOUNT_NAME` via Managed Identity in prod, or `AZURE_STORAGE_CONNECTION_STRING` for local Azurite)
+- **Email, Cache & Observability:** `SMTP_URL`, `SES_FROM`, optional `REDIS_URL`, `REDIS_REQUIRED`, `BULLMQ_EMAIL_ENABLED`, `SENTRY_DSN`
 
 ---
 
 ## Project Structure
 
 ```text
-├── cli/                  # RepoSphere CLI (@disha7-debug/reposphere)
-├── packages/core/        # Shared SHA-256 hashing, path validation, canonical serialization
+├── cli/                     # @disha7-debug/reposphere CLI package + E2E tests
+├── packages/core/           # Shared SHA-256 hashing, path checks, canonical tree/commit codec
 ├── src/
-│   ├── config/           # Zod env validation, limits, Pino logger
-│   ├── db/               # Connection manager, 17 Mongoose schemas, explicit index sync
-│   ├── jobs/             # Idempotent demo seed & storage orphan sweep
-│   ├── middleware/       # Auth, policy authorize, rateLimit, sanitize, validate, errorHandler
-│   ├── modules/          # Auth, Users, Repos, Issues, Pulls, VCS transfers/read, Search, Notifications
-│   ├── observability/    # Optional Sentry initialization & scoped exception capture
-│   ├── openapi/          # OpenAPI 3.0.3 specification for /docs
-│   ├── queues/           # BullMQ email & maintenance queues with inline fallback
-│   ├── realtime/         # Authenticated Socket.IO notification server
-│   ├── services/         # Redis cache, Prometheus metrics, MailSender, Storage (S3/R2/MinIO/Azure)
-│   ├── app.ts            # Express application composition
-│   ├── server.ts         # HTTP + Socket.IO entrypoint with graceful shutdown
-│   └── worker.ts         # BullMQ background job processor
-├── test/                 # Integration, security, storage, CLI, and Phase 3–6 tests
-└── docs/                 # Architecture specs, ADRs, deployment plans, perf benchmarks, interview notes
+│   ├── config/              # Strict zod env validation, limits, Pino logger
+│   ├── db/                  # Pooled connection manager, 17 schemas, explicit index sync
+│   ├── jobs/                # Idempotent demo seed & storage orphan cleanup sweep
+│   ├── middleware/          # Auth, centralized can() authorize, rateLimit, sanitize, validate
+│   ├── modules/             # Auth, Users, Tokens, Repos, Issues, Pulls, VCS, Search, Notifications
+│   ├── observability/       # Optional Sentry hook with secret redaction
+│   ├── openapi/             # OpenAPI 3.0.3 document powering /docs
+│   ├── queues/              # BullMQ queues with inline fallback
+│   ├── realtime/            # Authenticated Socket.IO notification broadcaster
+│   ├── services/            # Redis cache, Prometheus metrics, MailSender, Storage providers
+│   ├── app.ts               # Express app factory (compression, Helmet, metrics, routers)
+│   ├── server.ts            # HTTP + Socket.IO entrypoint with graceful shutdown
+│   └── worker.ts            # BullMQ worker entrypoint
+├── test/                    # Integration, security, storage, CLI, and Phase 3–6 test suites
+└── docs/                    # Architecture docs, ADRs, deploy guides, perf benchmarks, interview notes
 ```
 
 ---
 
-## Roadmap & Explicit Deferrals
+## Roadmap
 
-- **Deferred from initial v1 release (`docs/08-definition-of-done.md`):**
-  - `npm publish` for `@disha7-debug/reposphere` CLI package (built & tested in workspace; install-from-source docs active until public package release).
-  - Issue assignees field and GitHub OAuth account linking (schema extension points reserved).
-  - Custom apex domain DNS wiring (currently hosted cleanly via Vercel `.vercel.app` same-origin proxy to Azure Container Apps).
-  - 2–3 minute recorded walkthrough video & live production Lighthouse re-check after deploying the Phase 3–6 container image revision.
+- Publish `@disha7-debug/reposphere` CLI to npm
+- Issue assignees and multi-reviewer pull request approvals
+- GitHub OAuth account linking
 
 ---
 
-## License
+## Contributing, Security & License
 
-MIT — see [`LICENSE`](./LICENSE).
+- **Contributing:** [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- **Security Policy:** [`SECURITY.md`](./SECURITY.md)
+- **License:** MIT — [`LICENSE`](./LICENSE)
