@@ -12,6 +12,8 @@ import {
 } from "../../utils/pagination";
 import { recordAuditLog } from "../audit/audit.service";
 import { toSafeUserDto, type SafeUserDto, type SessionMeta } from "../auth/auth.service";
+import { createAndEmitNotification } from "../notifications/notifications.service";
+import { extractObjectId } from "./repos.service";
 
 export async function getRepoStarState(params: {
   repo: RepositoryDocument;
@@ -65,6 +67,14 @@ export async function starRepository(params: {
       target: String(params.repo._id),
       ip: params.meta?.ip,
       userAgent: params.meta?.userAgent,
+    });
+
+    await createAndEmitNotification({
+      recipientId: extractObjectId(params.repo.owner),
+      actorId: params.actorId,
+      type: "repo.starred",
+      title: `Starred repository ${params.repo.name}`,
+      link: `/${params.repo.name}`,
     });
   } else {
     updatedRepo = await RepositoryModel.findById(params.repo._id)

@@ -12,6 +12,7 @@ import {
 } from "../../utils/pagination";
 import { recordAuditLog } from "../audit/audit.service";
 import { toSafeUserDto, type SafeUserDto, type SessionMeta } from "../auth/auth.service";
+import { createAndEmitNotification } from "../notifications/notifications.service";
 
 async function findTargetUser(username: string): Promise<UserDocument> {
   const target = await UserModel.findOne({ username: username.trim().toLowerCase() }).maxTimeMS(
@@ -84,6 +85,14 @@ export async function followUser(params: {
       target: String(target._id),
       ip: params.meta?.ip,
       userAgent: params.meta?.userAgent,
+    });
+
+    await createAndEmitNotification({
+      recipientId: String(target._id),
+      actorId: params.actorId,
+      type: "user.followed",
+      title: "Started following you",
+      link: "",
     });
   }
 

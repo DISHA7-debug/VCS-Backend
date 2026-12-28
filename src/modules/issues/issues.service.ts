@@ -10,6 +10,7 @@ import {
   decodeCursor,
   encodeCursor,
 } from "../../utils/pagination";
+import { createAndEmitNotification } from "../notifications/notifications.service";
 import { extractObjectId } from "../repos/repos.service";
 
 export interface SafeIssueAuthorDto {
@@ -297,6 +298,9 @@ export async function createIssueComment(params: {
   issueId: string;
   authorId: string;
   body: string;
+  notifyRecipients?: string[];
+  issueNumber?: number;
+  issueTitle?: string;
 }): Promise<SafeIssueCommentDto> {
   const created = await IssueCommentModel.create({
     repo: params.repoId,
@@ -308,6 +312,18 @@ export async function createIssueComment(params: {
   const populated = await IssueCommentModel.findById(created._id)
     .populate("author", "username avatarUrl")
     .lean();
+
+  const recipients = new Set(params.notifyRecipients ?? []);
+  for (const recipientId of recipients) {
+    await createAndEmitNotification({
+      recipientId,
+      actorId: params.authorId,
+      type: "issue.commented",
+      title: params.issueNumber
+        ? `Commented on issue #${params.issueNumber}: ${params.issueTitle ?? ""}`.trim()
+        : "Commented on an issue",
+    });
+  }
 
   return toSafeIssueCommentDto(populated as never);
 }
