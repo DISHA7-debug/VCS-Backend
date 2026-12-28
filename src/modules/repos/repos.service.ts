@@ -4,6 +4,8 @@ import { isVerifiedEmailRequiredForPublicRepos } from "../../config/env";
 import { BranchModel } from "../../db/models/Branch";
 import { CommitModel } from "../../db/models/Commit";
 import { IssueModel } from "../../db/models/Issue";
+import { IssueCommentModel } from "../../db/models/IssueComment";
+import { PullRequestModel } from "../../db/models/PullRequest";
 import { PushSessionModel } from "../../db/models/PushSession";
 import { RepoBlobModel } from "../../db/models/RepoBlob";
 import { RepositoryModel, type RepositoryDocument } from "../../db/models/Repository";
@@ -331,6 +333,8 @@ export async function deleteRepositoryByDoc(
 
   await Promise.all([
     IssueModel.deleteMany({ repo: repo._id }),
+    IssueCommentModel.deleteMany({ repo: repo._id }),
+    PullRequestModel.deleteMany({ repo: repo._id }),
     CommitModel.deleteMany({ repo: repo._id }),
     BranchModel.deleteMany({ repo: repo._id }),
     RepoBlobModel.deleteMany({ repo: repo._id }),

@@ -5,6 +5,7 @@ import { createRateLimiters, type RateLimiters } from "../../middleware/rateLimi
 import { validate } from "../../middleware/validate";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { createIssuesRouter } from "../issues/issues.routes";
+import { createPullsRouter } from "../pulls/pulls.routes";
 import { loadRepoByOwnerAndName } from "./repos.middleware";
 import {
   createV1RepoSchema,
@@ -242,6 +243,7 @@ export function createReposRouter(limiters: RateLimiters = createRateLimiters())
   );
 
   router.use("/:owner/:name/issues", createIssuesRouter());
+  router.use("/:owner/:name/pulls", createPullsRouter());
 
   return router;
 }
