@@ -1,6 +1,7 @@
 import type { Types } from "mongoose";
 import { LIMITS } from "../../config/constants";
 import { IssueModel, type IssueDocument } from "../../db/models/Issue";
+import { IssueCommentModel, type IssueCommentDocument } from "../../db/models/IssueComment";
 import { RepositoryModel } from "../../db/models/Repository";
 import { ApiError } from "../../utils/apiError";
 import {
@@ -204,11 +205,122 @@ export async function updateIssueByDoc(
 }
 
 export async function deleteIssueByDoc(issue: IssueDocument): Promise<void> {
-  await IssueModel.deleteOne({ _id: issue._id });
+  await Promise.all([
+    IssueModel.deleteOne({ _id: issue._id }),
+    IssueCommentModel.deleteMany({ issue: issue._id }),
+  ]);
   if (issue.state === "open") {
     await RepositoryModel.updateOne(
       { _id: issue.repo, openIssueCount: { $gt: 0 } },
       { $inc: { openIssueCount: -1 } }
     );
   }
+}
+
+export interface SafeIssueCommentDto {
+  id: string;
+  issue: string;
+  repo: string;
+  author: SafeIssueAuthorDto | string;
+  body: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export function toSafeIssueCommentDto(
+  comment: Omit<IssueCommentDocument, "author"> & {
+    _id: unknown;
+    author: PopulatedAuthor | Types.ObjectId | string;
+  }
+): SafeIssueCommentDto {
+  const authorField =
+    typeof comment.author === "object" && comment.author !== null && "username" in comment.author
+      ? {
+          id: String(comment.author._id),
+          username: comment.author.username,
+          ...(comment.author.avatarUrl ? { avatarUrl: comment.author.avatarUrl } : {}),
+        }
+      : extractObjectId(comment.author);
+
+  return {
+    id: String(comment._id),
+    issue: extractObjectId(comment.issue),
+    repo: extractObjectId(comment.repo),
+    author: authorField,
+    body: comment.body,
+    createdAt: comment.createdAt,
+    updatedAt: comment.updatedAt,
+  };
+}
+
+export async function listIssueComments(params: {
+  issueId: string;
+  cursor?: string;
+  limit?: number;
+}): Promise<{ items: SafeIssueCommentDto[]; nextCursor: string | null }> {
+  const limit = clampPageLimit(params.limit);
+  const decoded = decodeCursor(params.cursor);
+  const filter: Record<string, unknown> = decoded
+    ? {
+        $and: [
+          { issue: params.issueId },
+          {
+            $or: [
+              { createdAt: { $gt: decoded.createdAt } },
+              { createdAt: decoded.createdAt, _id: { $gt: decoded.id } },
+            ],
+          },
+        ],
+      }
+    : { issue: params.issueId };
+
+  const docs = await IssueCommentModel.find(filter)
+    .sort({ createdAt: 1, _id: 1 })
+    .limit(limit + 1)
+    .maxTimeMS(LIMITS.QUERY_MAX_TIME_MS)
+    .populate("author", "username avatarUrl")
+    .lean();
+
+  const hasMore = docs.length > limit;
+  const pageDocs = hasMore ? docs.slice(0, limit) : docs;
+  const last = pageDocs[pageDocs.length - 1] as { createdAt?: Date; _id: unknown } | undefined;
+
+  return {
+    items: pageDocs.map((doc) => toSafeIssueCommentDto(doc as never)),
+    nextCursor:
+      hasMore && last?.createdAt ? encodeCursor(new Date(last.createdAt), String(last._id)) : null,
+  };
+}
+
+export async function createIssueComment(params: {
+  repoId: string;
+  issueId: string;
+  authorId: string;
+  body: string;
+}): Promise<SafeIssueCommentDto> {
+  const created = await IssueCommentModel.create({
+    repo: params.repoId,
+    issue: params.issueId,
+    author: params.authorId,
+    body: params.body,
+  });
+
+  const populated = await IssueCommentModel.findById(created._id)
+    .populate("author", "username avatarUrl")
+    .lean();
+
+  return toSafeIssueCommentDto(populated as never);
+}
+
+export async function findIssueCommentDoc(
+  issueId: string,
+  commentId: string
+): Promise<IssueCommentDocument | null> {
+  return IssueCommentModel.findOne({ _id: commentId, issue: issueId }).maxTimeMS(
+    LIMITS.QUERY_MAX_TIME_MS
+  );
+}
+
+export async function deleteIssueCommentByDoc(comment: IssueCommentDocument): Promise<void> {
+  await IssueCommentModel.deleteOne({ _id: comment._id });
 }

@@ -1,11 +1,16 @@
 import type { NextFunction, Request, Response } from "express";
 import type { IssueDocument } from "../../db/models/Issue";
+import type { IssueCommentDocument } from "../../db/models/IssueComment";
 import { ApiError } from "../../utils/apiError";
 import { extractObjectId } from "../repos/repos.service";
 import {
+  createIssueComment,
   createIssueForRepo,
   deleteIssueByDoc,
+  deleteIssueCommentByDoc,
+  findIssueCommentDoc,
   findIssueDocByNumber,
+  listIssueComments,
   listRepoIssues,
   toSafeIssueDto,
   updateIssueByDoc,
@@ -14,6 +19,7 @@ import {
 declare module "express-serve-static-core" {
   interface Request {
     issueDoc?: IssueDocument;
+    issueCommentDoc?: IssueCommentDocument;
   }
 }
 
@@ -75,5 +81,45 @@ export async function updateIssueController(req: Request, res: Response): Promis
 
 export async function deleteIssueController(req: Request, res: Response): Promise<void> {
   await deleteIssueByDoc(req.issueDoc!);
+  res.status(200).json({ ok: true });
+}
+
+export async function loadIssueCommentById(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const { commentId } = res.locals.validated!.params as { commentId: string };
+  const doc = await findIssueCommentDoc(String(req.issueDoc!._id), commentId);
+  if (!doc) {
+    next(ApiError.notFound("Comment not found", "NOT_FOUND"));
+    return;
+  }
+  req.issue = { author: extractObjectId(doc.author) };
+  req.issueCommentDoc = doc;
+  next();
+}
+
+export async function listIssueCommentsController(req: Request, res: Response): Promise<void> {
+  const query = (res.locals.validated?.query ?? {}) as { cursor?: string; limit?: number };
+  const result = await listIssueComments({
+    issueId: String(req.issueDoc!._id),
+    ...query,
+  });
+  res.status(200).json(result);
+}
+
+export async function createIssueCommentController(req: Request, res: Response): Promise<void> {
+  const comment = await createIssueComment({
+    repoId: String(req.repoDoc!._id),
+    issueId: String(req.issueDoc!._id),
+    authorId: req.user!.id,
+    body: req.body.body,
+  });
+  res.status(201).json({ comment });
+}
+
+export async function deleteIssueCommentController(req: Request, res: Response): Promise<void> {
+  await deleteIssueCommentByDoc(req.issueCommentDoc!);
   res.status(200).json({ ok: true });
 }

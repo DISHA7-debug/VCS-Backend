@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LIMITS } from "../../config/constants";
-import { emptyQuerySchema, objectIdSchema } from "../../schemas/common.schemas";
+import { emptyBodySchema, emptyQuerySchema, objectIdSchema } from "../../schemas/common.schemas";
 
 const repoNameSchema = z
   .string()
@@ -77,5 +77,33 @@ export const updateV1IssueSchema = {
         data.assignees !== undefined,
       { message: "At least one updatable field is required" }
     ),
+  query: emptyQuerySchema,
+};
+
+export const listIssueCommentsSchema = {
+  params: issueNumberParamsSchema,
+  query: z
+    .object({
+      cursor: z.string().max(512).optional(),
+      limit: z.coerce.number().int().min(1).max(LIMITS.PAGE_MAX_LIMIT).optional(),
+    })
+    .strict(),
+};
+
+export const createIssueCommentSchema = {
+  params: issueNumberParamsSchema,
+  body: z
+    .object({
+      body: z.string().trim().min(1, "Comment body is required").max(LIMITS.ISSUE_BODY_MAX_BYTES),
+    })
+    .strict(),
+  query: emptyQuerySchema,
+};
+
+export const deleteIssueCommentSchema = {
+  params: issueNumberParamsSchema.extend({
+    commentId: objectIdSchema,
+  }),
+  body: emptyBodySchema.optional(),
   query: emptyQuerySchema,
 };
