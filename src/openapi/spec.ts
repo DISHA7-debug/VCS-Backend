@@ -168,7 +168,12 @@ export function buildOpenApiSpec(serverUrl = "/"): OpenApiDocument {
         },
       },
       "/api/v1/users/{username}/follow": {
-        post: {
+        get: {
+          tags: ["Social"],
+          summary: "Get follow state",
+          responses: { "200": { description: "Follow state" } },
+        },
+        put: {
           tags: ["Social"],
           summary: "Follow user (idempotent)",
           security: [{ bearerAuth: [] }],
@@ -238,7 +243,12 @@ export function buildOpenApiSpec(serverUrl = "/"): OpenApiDocument {
         },
       },
       "/api/v1/repos/{owner}/{name}/star": {
-        post: {
+        get: {
+          tags: ["Social"],
+          summary: "Get star state",
+          responses: { "200": { description: "Starred state" } },
+        },
+        put: {
           tags: ["Social"],
           summary: "Star repository",
           security: [{ bearerAuth: [] }],

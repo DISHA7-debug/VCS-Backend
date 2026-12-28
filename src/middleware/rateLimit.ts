@@ -2,7 +2,7 @@ import rateLimit from "express-rate-limit";
 import { RedisStore, type RedisReply } from "rate-limit-redis";
 import type { Request, RequestHandler, Response } from "express";
 import { LIMITS } from "../config/constants";
-import { getRedisClient } from "../services/cache/redis";
+import { ensureRedisReady, getRedisClient } from "../services/cache/redis";
 
 export interface RateLimitTierOptions {
   tierName: string;
@@ -22,8 +22,9 @@ function buildOptionalRedisStore(tierName: string) {
   return new RedisStore({
     prefix: `rs:rl:${tierName}:`,
     sendCommand: async (command: string, ...args: string[]) => {
-      if (client.status === "wait") {
-        await client.connect();
+      const ready = await ensureRedisReady();
+      if (!ready) {
+        throw new Error("Redis rate-limit store unavailable");
       }
       return (await client.call(command, ...args)) as RedisReply;
     },

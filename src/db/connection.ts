@@ -10,6 +10,10 @@ export async function connectDatabase(
 ): Promise<typeof mongoose> {
   mongoose.set("strictQuery", true);
   return mongoose.connect(uri, {
+    maxPoolSize: 25,
+    minPoolSize: 2,
+    serverSelectionTimeoutMS: 5000,
+    socketTimeoutMS: 30000,
     ...(options.autoIndex !== undefined ? { autoIndex: options.autoIndex } : {}),
   });
 }

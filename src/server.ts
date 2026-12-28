@@ -6,7 +6,7 @@ import { connectDatabase, disconnectDatabase } from "./db/connection";
 import { closeQueues, initQueues } from "./queues";
 import { initSentry } from "./observability/sentry";
 import { attachSocketServer } from "./realtime/socket";
-import { closeRedisClient, initRedisClient } from "./services/cache/redis";
+import { closeRedisClient, ensureRedisReady, initRedisClient } from "./services/cache/redis";
 import { createApp } from "./app";
 
 dotenv.config({ quiet: true });
@@ -22,6 +22,7 @@ async function startServer(): Promise<void> {
 
   if (env.REDIS_URL) {
     initRedisClient(env.REDIS_URL);
+    await ensureRedisReady(1500);
     initQueues(env.REDIS_URL);
   }
   initSentry();

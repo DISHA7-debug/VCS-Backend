@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { SHA256_HEX_REGEX } from "@reposphere/core";
 import {
   compareRepoRefs,
   getRepoCommitDetail,
@@ -34,6 +35,12 @@ export async function getCommitDetailController(req: Request, res: Response): Pr
     repo: req.repoDoc!,
     hash: params.hash,
   });
+  res.setHeader(
+    "Cache-Control",
+    req.repoDoc!.visibility === "public"
+      ? "public, max-age=300, stale-while-revalidate=60"
+      : "private, max-age=300"
+  );
   res.status(200).json(result);
 }
 
@@ -69,12 +76,15 @@ export async function readBlobController(req: Request, res: Response): Promise<v
     download: forceDownload,
   });
 
+  const isHashRef = SHA256_HEX_REGEX.test(params.ref.trim());
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader(
     "Cache-Control",
     req.repoDoc!.visibility === "public"
-      ? "public, max-age=31536000, immutable"
-      : "private, max-age=300"
+      ? isHashRef
+        ? "public, max-age=31536000, immutable"
+        : "public, max-age=30, stale-while-revalidate=120"
+      : "private, max-age=30"
   );
   if (result.mode === "presigned") {
     res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);

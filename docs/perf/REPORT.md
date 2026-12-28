@@ -8,10 +8,10 @@ Measured locally on 2026-12-28 against Node v26.0.0, MongoDB (localhost:27017), 
 
 | Endpoint / Mode | Requests | Concurrency | Errors | RPS | p50 (ms) | p95 (ms) | p99 (ms) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `GET /healthz` | 200 | 20 | 0 | 3563 | 2.49 | 18.31 | 24.49 |
-| `GET /api/v1/repos?limit=20` (MongoDB only) | 200 | 20 | 0 | 1767 | 10.23 | 16.94 | 19.98 |
-| `GET /api/v1/repos?limit=20` (Redis read-through) | 200 | 20 | 0 | 5801 | 3.23 | 4.75 | 5.01 |
-| `GET /api/v1/search?q=demo&type=all` | 200 | 20 | 0 | 1931 | 9.86 | 14.39 | 17.25 |
+| `GET /healthz` | 200 | 20 | 0 | 3378 | 2.74 | 19.97 | 26.4 |
+| `GET /api/v1/repos?limit=20` (MongoDB only) | 200 | 20 | 0 | 1457 | 12.25 | 22.21 | 23.89 |
+| `GET /api/v1/repos?limit=20` (Redis read-through) | 200 | 20 | 0 | 4420 | 4.19 | 5.96 | 6.97 |
+| `GET /api/v1/search?q=demo&type=all` | 200 | 20 | 0 | 1550 | 12.51 | 18.01 | 19.08 |
 
 ## MongoDB Query Plan Verification (`.explain("executionStats")`)
 
