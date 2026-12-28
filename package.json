@@ -20,7 +20,7 @@
     "build": "npm -w @reposphere/core run build && npm -w @disha7-debug/reposphere run build && rm -rf dist && tsc",
     "test": "npm -w @reposphere/core run build && npm -w @disha7-debug/reposphere run build && vitest run",
     "test:coverage": "npm -w @reposphere/core run build && npm -w @disha7-debug/reposphere run build && vitest run --coverage",
-    "prepare": "husky",
+    "prepare": "husky || true",
     "db:indexes": "tsx src/db/runEnsureIndexes.ts",
     "dev:worker": "tsx watch src/worker.ts",
     "start:worker": "node dist/src/worker.js",
