@@ -187,7 +187,17 @@ const rawEnvSchema = z.object({
 
   ...storageEnvFields,
 
-  REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+  REDIS_URL: optionalString(),
+  REDIS_REQUIRED: z.preprocess((val) => val === "true" || val === true, z.boolean().default(false)),
+  BULLMQ_EMAIL_ENABLED: z.preprocess(
+    (val) => val === "true" || val === true,
+    z.boolean().default(false)
+  ),
+  MONGO_AUTO_INDEX: z.preprocess((val) => {
+    if (val === "true" || val === true) return true;
+    if (val === "false" || val === false) return false;
+    return undefined;
+  }, z.boolean().optional()),
 
   SES_FROM: z.string().email().default("no-reply@reposphere.local"),
   SMTP_URL: optionalString(),
@@ -352,6 +362,14 @@ export function getEnv(): Env {
     cachedEnv = parseEnv(process.env);
   }
   return cachedEnv;
+}
+
+export function shouldAutoIndexDatabase(
+  rawEnv: Record<string, string | undefined> = process.env
+): boolean {
+  if (rawEnv.MONGO_AUTO_INDEX === "true") return true;
+  if (rawEnv.MONGO_AUTO_INDEX === "false") return false;
+  return (rawEnv.NODE_ENV || "development") !== "production";
 }
 
 export function resetEnvCache(): void {

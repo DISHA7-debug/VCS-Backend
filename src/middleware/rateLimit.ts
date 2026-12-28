@@ -1,8 +1,11 @@
 import rateLimit from "express-rate-limit";
+import { RedisStore, type RedisReply } from "rate-limit-redis";
 import type { Request, RequestHandler, Response } from "express";
 import { LIMITS } from "../config/constants";
+import { getRedisClient } from "../services/cache/redis";
 
 export interface RateLimitTierOptions {
+  tierName: string;
   windowMs: number;
   max: number;
   enabled?: boolean;
@@ -10,7 +13,25 @@ export interface RateLimitTierOptions {
   message?: string;
 }
 
+function buildOptionalRedisStore(tierName: string) {
+  const client = getRedisClient();
+  if (!client) {
+    return undefined;
+  }
+
+  return new RedisStore({
+    prefix: `rs:rl:${tierName}:`,
+    sendCommand: async (command: string, ...args: string[]) => {
+      if (client.status === "wait") {
+        await client.connect();
+      }
+      return (await client.call(command, ...args)) as RedisReply;
+    },
+  });
+}
+
 function createTieredLimiter({
+  tierName,
   windowMs,
   max,
   enabled = process.env.NODE_ENV !== "test",
@@ -27,6 +48,8 @@ function createTieredLimiter({
     skipSuccessfulRequests,
     standardHeaders: "draft-7",
     legacyHeaders: false,
+    passOnStoreError: true,
+    store: buildOptionalRedisStore(tierName),
     handler: (req: Request, res: Response) => {
       res.status(429).json({
         error: {
@@ -49,6 +72,8 @@ function createAccountLoginLimiter(enabled = process.env.NODE_ENV !== "test"): R
     limit: 10,
     standardHeaders: "draft-7",
     legacyHeaders: false,
+    passOnStoreError: true,
+    store: buildOptionalRedisStore("account_login"),
     validate: { keyGeneratorIpFallback: false },
     keyGenerator: (req: Request) => {
       const rawEmail = typeof req.body?.email === "string" ? req.body.email : "";
@@ -77,6 +102,8 @@ function createPushInitLimiter(enabled = process.env.NODE_ENV !== "test"): Reque
     limit: LIMITS.PUSH_INIT_RATE_LIMIT_MAX,
     standardHeaders: "draft-7",
     legacyHeaders: false,
+    passOnStoreError: true,
+    store: buildOptionalRedisStore("push_init"),
     validate: { keyGeneratorIpFallback: false },
     keyGenerator: (req: Request) => req.user?.id || req.ip || "anonymous",
     handler: (req: Request, res: Response) => {
@@ -93,23 +120,40 @@ function createPushInitLimiter(enabled = process.env.NODE_ENV !== "test"): Reque
 
 export function createRateLimiters(enabled = process.env.NODE_ENV !== "test") {
   return {
-    strict: createTieredLimiter({ windowMs: 15 * 60 * 1000, max: 10, enabled }),
+    strict: createTieredLimiter({
+      tierName: "strict",
+      windowMs: 15 * 60 * 1000,
+      max: 10,
+      enabled,
+    }),
     pushInit: createPushInitLimiter(enabled),
     accountLogin: createAccountLoginLimiter(enabled),
     refresh: createTieredLimiter({
+      tierName: "refresh",
       windowMs: 15 * 60 * 1000,
       max: 300,
       enabled,
     }),
     refreshFailures: createTieredLimiter({
+      tierName: "refresh_failures",
       windowMs: 15 * 60 * 1000,
       max: 15,
       skipSuccessfulRequests: true,
       enabled,
       message: "Too many failed refresh attempts, please sign in again",
     }),
-    medium: createTieredLimiter({ windowMs: 15 * 60 * 1000, max: 30, enabled }),
-    standard: createTieredLimiter({ windowMs: 60 * 1000, max: 120, enabled }),
+    medium: createTieredLimiter({
+      tierName: "medium",
+      windowMs: 15 * 60 * 1000,
+      max: 30,
+      enabled,
+    }),
+    standard: createTieredLimiter({
+      tierName: "standard",
+      windowMs: 60 * 1000,
+      max: 120,
+      enabled,
+    }),
   };
 }
 

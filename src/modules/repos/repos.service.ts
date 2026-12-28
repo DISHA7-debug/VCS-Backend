@@ -12,6 +12,7 @@ import { RepositoryModel, type RepositoryDocument } from "../../db/models/Reposi
 import { StarModel } from "../../db/models/Star";
 import { UserModel } from "../../db/models/User";
 import { type PolicyRepo } from "../../policies/repoPolicy";
+import { bumpCacheVersion, cacheGetOrSet, getCacheVersion } from "../../services/cache/redis";
 import { ApiError } from "../../utils/apiError";
 import { isMongoDuplicateKey } from "../../utils/mongo";
 import {
@@ -168,6 +169,8 @@ export async function createRepository(params: {
       userAgent: params.meta?.userAgent,
     });
 
+    await bumpCacheVersion("explore");
+
     return toSafeRepoDto(populated as never);
   } catch (err) {
     if (isMongoDuplicateKey(err)) {
@@ -222,17 +225,29 @@ export async function listPublicRepositories(params: {
   sort?: "recent" | "stars";
 }): Promise<{ items: SafeRepoDto[]; nextCursor: string | null }> {
   const filter: Record<string, unknown> = { visibility: "public" };
-  if (params.q && params.q.trim().length > 0) {
+  const trimmedQ = params.q?.trim() ?? "";
+  if (trimmedQ.length > 0) {
     // eslint-disable-next-line security/detect-non-literal-regexp -- escaped with escapeRegExp()
-    const safeRegex = new RegExp(escapeRegExp(params.q.trim()), "i");
+    const safeRegex = new RegExp(escapeRegExp(trimmedQ), "i");
     filter.$or = [{ name: safeRegex }, { description: safeRegex }];
   }
-  return listRepositories({
-    filter,
-    cursor: params.cursor,
-    limit: params.limit,
-    sort: params.sort,
-  });
+
+  const runQuery = () =>
+    listRepositories({
+      filter,
+      cursor: params.cursor,
+      limit: params.limit,
+      sort: params.sort,
+    });
+
+  if (!params.cursor && trimmedQ.length === 0) {
+    const version = await getCacheVersion("explore");
+    const limit = clampPageLimit(params.limit);
+    const sort = params.sort ?? "recent";
+    return cacheGetOrSet(`rs:explore:v${version}:${sort}:${limit}`, 20, runQuery);
+  }
+
+  return runQuery();
 }
 
 export async function findRepoDocByOwnerAndName(
@@ -304,6 +319,8 @@ export async function updateRepositorySettings(
     userAgent: meta.userAgent,
   });
 
+  await bumpCacheVersion("explore");
+
   return toSafeRepoDto(updated as never);
 }
 
@@ -355,6 +372,8 @@ export async function deleteRepositoryByDoc(
     ip: meta.ip,
     userAgent: meta.userAgent,
   });
+
+  await bumpCacheVersion("explore");
 }
 
 export async function upsertCollaborator(params: {

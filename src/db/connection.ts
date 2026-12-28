@@ -1,8 +1,17 @@
 import mongoose from "mongoose";
 
-export async function connectDatabase(uri: string): Promise<typeof mongoose> {
+export interface ConnectDatabaseOptions {
+  autoIndex?: boolean;
+}
+
+export async function connectDatabase(
+  uri: string,
+  options: ConnectDatabaseOptions = {}
+): Promise<typeof mongoose> {
   mongoose.set("strictQuery", true);
-  return mongoose.connect(uri);
+  return mongoose.connect(uri, {
+    ...(options.autoIndex !== undefined ? { autoIndex: options.autoIndex } : {}),
+  });
 }
 
 export async function disconnectDatabase(): Promise<void> {
