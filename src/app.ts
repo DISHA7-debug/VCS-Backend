@@ -10,6 +10,7 @@ import { mongoSanitizeMiddleware } from "./middleware/mongoSanitize";
 import { createCorsMiddleware, createHelmetMiddleware } from "./middleware/security";
 import { createRateLimiters } from "./middleware/rateLimit";
 import { createAuthRouter } from "./modules/auth/auth.routes";
+import { createNotificationsRouter } from "./modules/notifications/notifications.routes";
 import { createReposRouter } from "./modules/repos/repos.routes";
 import { createSearchRouter } from "./modules/search/search.routes";
 import { createMeRouter } from "./modules/users/me.routes";
@@ -61,6 +62,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use("/api/v1/users", createUsersRouter());
   app.use("/api/v1/repos", createReposRouter(limiters));
   app.use("/api/v1/search", createSearchRouter());
+  app.use("/api/v1/notifications", createNotificationsRouter());
 
   app.use(notFoundHandler);
   app.use(errorHandler);

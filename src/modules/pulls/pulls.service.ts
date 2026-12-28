@@ -16,6 +16,7 @@ import {
 } from "../../utils/pagination";
 import { recordAuditLog } from "../audit/audit.service";
 import type { SessionMeta } from "../auth/auth.service";
+import { createAndEmitNotification } from "../notifications/notifications.service";
 import { extractObjectId } from "../repos/repos.service";
 import {
   findRepoBranch,
@@ -203,8 +204,8 @@ export async function createPullRequestForRepo(params: {
     { $inc: { prCounter: 1 } },
     { returnDocument: "after" }
   )
-    .select("prCounter")
-    .lean<{ prCounter: number } | null>();
+    .select("prCounter owner name")
+    .lean<{ prCounter: number; owner: Types.ObjectId; name: string } | null>();
 
   if (!updatedRepo) {
     throw ApiError.notFound("Repository not found", "NOT_FOUND");
@@ -229,6 +230,14 @@ export async function createPullRequestForRepo(params: {
     target: `${params.repoId}:#${created.number}`,
     ip: params.meta?.ip,
     userAgent: params.meta?.userAgent,
+  });
+
+  await createAndEmitNotification({
+    recipientId: String(updatedRepo.owner),
+    actorId: params.authorId,
+    type: "pull_request.opened",
+    title: `Opened PR #${created.number}: ${created.title}`,
+    link: `/${updatedRepo.name}/pulls/${created.number}`,
   });
 
   const populated = await PullRequestModel.findById(created._id)
@@ -374,6 +383,13 @@ export async function mergePullRequestFastForward(params: {
     target: `${repoId}:#${params.pr.number}`,
     ip: params.meta?.ip,
     userAgent: params.meta?.userAgent,
+  });
+
+  await createAndEmitNotification({
+    recipientId: extractObjectId(params.pr.author),
+    actorId: params.actorId,
+    type: "pull_request.merged",
+    title: `Merged PR #${params.pr.number}: ${params.pr.title}`,
   });
 
   return toSafePullRequestDto(mergedPr as never);

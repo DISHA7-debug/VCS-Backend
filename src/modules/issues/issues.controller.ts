@@ -115,6 +115,9 @@ export async function createIssueCommentController(req: Request, res: Response):
     issueId: String(req.issueDoc!._id),
     authorId: req.user!.id,
     body: req.body.body,
+    notifyRecipients: [extractObjectId(req.issueDoc!.author), extractObjectId(req.repoDoc!.owner)],
+    issueNumber: req.issueDoc!.number,
+    issueTitle: req.issueDoc!.title,
   });
   res.status(201).json({ comment });
 }

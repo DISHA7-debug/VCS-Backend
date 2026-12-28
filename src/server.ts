@@ -3,6 +3,7 @@ import http from "node:http";
 import { getEnv } from "./config/env";
 import { logger } from "./config/logger";
 import { connectDatabase, disconnectDatabase } from "./db/connection";
+import { attachSocketServer } from "./realtime/socket";
 import { createApp } from "./app";
 
 dotenv.config({ quiet: true });
@@ -21,8 +22,8 @@ async function startServer(): Promise<void> {
     nodeEnv: env.NODE_ENV,
   });
   const httpServer = http.createServer(app);
+  const io = attachSocketServer(httpServer, env.CORS_ORIGINS);
 
-  // Socket.IO intentionally disabled until Phase 3.5 (authenticated handshake + room derivation)
   try {
     await connectDatabase(env.MONGODB_URI);
     logger.info("MongoDB connected");
@@ -39,6 +40,7 @@ async function startServer(): Promise<void> {
 
   const shutdown = (signal: string) => {
     logger.info({ signal }, "Shutting down gracefully");
+    io.close();
     httpServer.close(async () => {
       await disconnectDatabase();
       process.exit(0);
