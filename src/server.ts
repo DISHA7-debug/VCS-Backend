@@ -4,6 +4,7 @@ import { getEnv, shouldAutoIndexDatabase } from "./config/env";
 import { logger } from "./config/logger";
 import { connectDatabase, disconnectDatabase } from "./db/connection";
 import { closeQueues, initQueues } from "./queues";
+import { initSentry } from "./observability/sentry";
 import { attachSocketServer } from "./realtime/socket";
 import { closeRedisClient, initRedisClient } from "./services/cache/redis";
 import { createApp } from "./app";
@@ -23,6 +24,7 @@ async function startServer(): Promise<void> {
     initRedisClient(env.REDIS_URL);
     initQueues(env.REDIS_URL);
   }
+  initSentry();
 
   const app = createApp({
     corsOrigins: env.CORS_ORIGINS,

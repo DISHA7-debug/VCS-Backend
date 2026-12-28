@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
 import { logger } from "../config/logger";
+import { captureApiException } from "../observability/sentry";
 import { ApiError, type ErrorDetail } from "../utils/apiError";
 
 interface ErrorWithMeta extends Error {
@@ -93,6 +94,12 @@ export function errorHandler(
     });
     return;
   }
+
+  captureApiException(err, {
+    requestId,
+    method: req.method,
+    path: req.path,
+  });
 
   logger.error(
     {

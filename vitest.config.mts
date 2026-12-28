@@ -7,5 +7,22 @@ export default defineConfig({
     testTimeout: 30000,
     hookTimeout: 30000,
     retry: 0,
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "json-summary"],
+      include: ["src/**/*.ts"],
+      exclude: [
+        "src/server.ts",
+        "src/worker.ts",
+        "src/jobs/run*.ts",
+        "src/db/run*.ts",
+        "src/types/**",
+      ],
+      thresholds: {
+        lines: 70,
+        statements: 70,
+        functions: 70,
+      },
+    },
   },
 });

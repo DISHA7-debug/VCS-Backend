@@ -207,6 +207,8 @@ const rawEnvSchema = z.object({
 
   APP_URL: z.string().url().default("http://localhost:5173"),
   API_URL: z.string().url().default("http://localhost:3002"),
+  SENTRY_DSN: optionalUrl(),
+  SENTRY_TRACES_SAMPLE_RATE: optionalString(),
 
   REQUIRE_VERIFIED_EMAIL_FOR_PUBLIC_REPOS: z.preprocess((val) => {
     if (val === "true" || val === true) return true;

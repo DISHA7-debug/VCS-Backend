@@ -103,6 +103,69 @@ services:
       retries: 5
       start_period: 10s
 
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: reposphere-api
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:3002:3002"
+    environment:
+      NODE_ENV: development
+      PORT: 3002
+      APP_URL: http://localhost:5173
+      API_URL: http://localhost:3002
+      CORS_ORIGINS: http://localhost:5173
+      MONGODB_URI: mongodb://mongo:27017/reposphere
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-local-dev-jwt-access-secret-minimum-32-chars}
+      REFRESH_TOKEN_PEPPER: ${REFRESH_TOKEN_PEPPER:-local-dev-refresh-pepper-minimum-32-chars}
+      STORAGE_PROVIDER: minio
+      S3_BUCKET: ${S3_BUCKET:-reposphere-local}
+      S3_REGION: us-east-1
+      S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      SMTP_URL: smtp://mailpit:1025
+      SES_FROM: no-reply@reposphere.local
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: reposphere-worker
+    profiles: ["app"]
+    command: ["node", "dist/src/worker.js"]
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      MONGODB_URI: mongodb://mongo:27017/reposphere
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-local-dev-jwt-access-secret-minimum-32-chars}
+      REFRESH_TOKEN_PEPPER: ${REFRESH_TOKEN_PEPPER:-local-dev-refresh-pepper-minimum-32-chars}
+      STORAGE_PROVIDER: minio
+      S3_BUCKET: ${S3_BUCKET:-reposphere-local}
+      S3_REGION: us-east-1
+      S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      SMTP_URL: smtp://mailpit:1025
+      SES_FROM: no-reply@reposphere.local
+
 volumes:
   mongo_data:
   minio_data:

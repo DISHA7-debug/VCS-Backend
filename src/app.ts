@@ -1,6 +1,7 @@
 import express, { type Express } from "express";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
+import swaggerUi from "swagger-ui-express";
 import { LIMITS } from "./config/constants";
 import { getTrustProxySetting, type TrustProxySetting } from "./config/env";
 import { logger } from "./config/logger";
@@ -16,6 +17,7 @@ import { createReposRouter } from "./modules/repos/repos.routes";
 import { createSearchRouter } from "./modules/search/search.routes";
 import { createMeRouter } from "./modules/users/me.routes";
 import { createUsersRouter } from "./modules/users/users.routes";
+import { buildOpenApiSpec } from "./openapi/spec";
 import { pingRedis } from "./services/cache/redis";
 import { metricsMiddleware, renderPrometheusMetrics } from "./services/metrics/metrics";
 import { createStorageProviderFromEnv } from "./services/storage";
@@ -100,6 +102,25 @@ export function createApp(options: CreateAppOptions = {}): Express {
     res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
     res.status(200).send(renderPrometheusMetrics());
   });
+
+  const openApiDocument = buildOpenApiSpec();
+  app.get("/docs/openapi.json", (_req, res) => {
+    res.status(200).json(openApiDocument);
+  });
+  app.use(
+    "/docs",
+    (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'"
+      );
+      next();
+    },
+    swaggerUi.serve,
+    swaggerUi.setup(openApiDocument, {
+      customSiteTitle: "RepoSphere API Documentation",
+    })
+  );
 
   app.use(limiters.standard);
 
