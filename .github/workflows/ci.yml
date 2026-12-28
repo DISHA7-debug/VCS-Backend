@@ -89,7 +89,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: minioadmin
           AZURE_STORAGE_CONNECTION_STRING: UseDevelopmentStorage=true
           AZURE_STORAGE_CONTAINER: reposphere-local
-        run: npm test
+        run: npm run test:coverage
 
       - name: Stop MinIO and Azurite containers
         if: always()
