@@ -1,9 +1,11 @@
 import dotenv from "dotenv";
 import http from "node:http";
-import { getEnv } from "./config/env";
+import { getEnv, shouldAutoIndexDatabase } from "./config/env";
 import { logger } from "./config/logger";
 import { connectDatabase, disconnectDatabase } from "./db/connection";
+import { closeQueues, initQueues } from "./queues";
 import { attachSocketServer } from "./realtime/socket";
+import { closeRedisClient, initRedisClient } from "./services/cache/redis";
 import { createApp } from "./app";
 
 dotenv.config({ quiet: true });
@@ -17,6 +19,11 @@ async function startServer(): Promise<void> {
     process.exit(1);
   }
 
+  if (env.REDIS_URL) {
+    initRedisClient(env.REDIS_URL);
+    initQueues(env.REDIS_URL);
+  }
+
   const app = createApp({
     corsOrigins: env.CORS_ORIGINS,
     nodeEnv: env.NODE_ENV,
@@ -25,7 +32,9 @@ async function startServer(): Promise<void> {
   const io = attachSocketServer(httpServer, env.CORS_ORIGINS);
 
   try {
-    await connectDatabase(env.MONGODB_URI);
+    await connectDatabase(env.MONGODB_URI, {
+      autoIndex: shouldAutoIndexDatabase(process.env),
+    });
     logger.info("MongoDB connected");
   } catch (err) {
     logger.error(
@@ -42,7 +51,7 @@ async function startServer(): Promise<void> {
     logger.info({ signal }, "Shutting down gracefully");
     io.close();
     httpServer.close(async () => {
-      await disconnectDatabase();
+      await Promise.all([closeQueues(), closeRedisClient(), disconnectDatabase()]);
       process.exit(0);
     });
   };

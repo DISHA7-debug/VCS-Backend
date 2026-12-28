@@ -23,6 +23,15 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - name: Checkout repository
@@ -70,6 +79,7 @@ jobs:
         env:
           NODE_ENV: test
           TEST_MONGODB_URI: mongodb://127.0.0.1:27017/reposphere_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379
           JWT_ACCESS_SECRET: test-jwt-access-secret-minimum-32-chars
           REFRESH_TOKEN_PEPPER: test-refresh-pepper-minimum-32-chars
           S3_BUCKET: reposphere-local

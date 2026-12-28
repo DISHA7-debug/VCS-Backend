@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { getTrustProxySetting, parseEnv } from "../src/config/env";
+import { getTrustProxySetting, parseEnv, shouldAutoIndexDatabase } from "../src/config/env";
 
 const VALID_BASE_ENV: Record<string, string> = {
   NODE_ENV: "development",
@@ -131,6 +131,16 @@ describe("src/config/env", () => {
   it("rejects invalid MONGODB_URI scheme", () => {
     expect(() => parseEnv({ ...VALID_BASE_ENV, MONGODB_URI: "http://localhost:27017" })).toThrow(
       /MONGODB_URI/
+    );
+  });
+
+  it("allows optional REDIS_URL and resolves MONGO_AUTO_INDEX safely", () => {
+    const withoutRedis = parseEnv({ ...VALID_BASE_ENV, REDIS_URL: "" });
+    expect(withoutRedis.REDIS_URL).toBeUndefined();
+    expect(shouldAutoIndexDatabase({ NODE_ENV: "development" })).toBe(true);
+    expect(shouldAutoIndexDatabase({ NODE_ENV: "production" })).toBe(false);
+    expect(shouldAutoIndexDatabase({ NODE_ENV: "production", MONGO_AUTO_INDEX: "true" })).toBe(
+      true
     );
   });
 

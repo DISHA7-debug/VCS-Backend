@@ -4,7 +4,7 @@ import { getRefreshRaceWindowMs } from "../../config/env";
 import { ActionTokenModel } from "../../db/models/ActionToken";
 import { UserModel, type UserDocument } from "../../db/models/User";
 import { RefreshTokenModel, type RefreshTokenDocument } from "../../db/models/RefreshToken";
-import { getMailSender } from "../../services/mail/MailSender";
+import { dispatchEmail } from "../../queues";
 import { ApiError } from "../../utils/apiError";
 import { truncateIp } from "../../utils/ip";
 import { recordAuditLog } from "../audit/audit.service";
@@ -114,7 +114,7 @@ export async function registerUser(
   const existingByEmail = await UserModel.findOne({ email: normalizedEmail });
   if (existingByEmail) {
     await verifyDummyPassword(input.password);
-    await getMailSender().send({
+    await dispatchEmail({
       to: existingByEmail.email,
       subject: "RepoSphere registration attempt with your email",
       text: `Hi ${existingByEmail.username},\n\nSomeone tried to create a new RepoSphere account using this email address. You already have an account — you can sign in or reset your password if needed.\n\nIf this was not you, no action is required.`,
@@ -553,7 +553,7 @@ export async function sendVerificationEmailForUser(params: {
   );
   const link = `${getAppUrl()}/verify-email?token=${encodeURIComponent(rawToken)}`;
 
-  await getMailSender().send({
+  await dispatchEmail({
     to: params.email,
     subject: "Verify your RepoSphere email address",
     text: `Hi ${params.username},\n\nVerify your email address by visiting:\n${link}\n\nThis link expires in 24 hours.`,
@@ -610,7 +610,7 @@ export async function requestPasswordReset(email: string, meta: SessionMeta = {}
   );
   const link = `${getAppUrl()}/reset-password?token=${encodeURIComponent(rawToken)}`;
 
-  await getMailSender().send({
+  await dispatchEmail({
     to: user.email,
     subject: "Reset your RepoSphere password",
     text: `Reset your password by visiting:\n${link}\n\nThis link expires in 30 minutes and can only be used once.`,
@@ -645,7 +645,7 @@ export async function resetPasswordWithToken(
 
   await revokeAllUserSessions(String(user._id), "auth.password_reset", meta);
 
-  await getMailSender().send({
+  await dispatchEmail({
     to: user.email,
     subject: "Your RepoSphere password changed",
     text: `Hi ${user.username},\n\nYour RepoSphere password was just changed. All active sessions have been signed out. If this wasn't you, contact support immediately.`,

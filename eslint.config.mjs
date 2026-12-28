@@ -50,6 +50,15 @@ export default [
     },
   },
   {
+    files: ["docs/perf/k6-smoke.js"],
+    languageOptions: {
+      sourceType: "module",
+      globals: {
+        __ENV: "readonly",
+      },
+    },
+  },
+  {
     files: ["cli/**/*.ts", "cli/scripts/*.mjs"],
     rules: {
       "security/detect-non-literal-fs-filename": "off",
