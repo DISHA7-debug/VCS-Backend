@@ -9,6 +9,7 @@ import { loadRepoByOwnerAndName } from "./repos.middleware";
 import {
   createV1RepoSchema,
   listPublicReposSchema,
+  listRepoStargazersSchema,
   ownerRepoParamsSchema,
   removeCollaboratorSchema,
   updateV1RepoSchema,
@@ -17,9 +18,14 @@ import {
 import {
   createV1RepoController,
   deleteV1RepoController,
+  getRepoStarController,
   getV1RepoController,
+  listCollaboratorsController,
   listPublicReposController,
+  listRepoStargazersController,
   removeCollaboratorController,
+  starRepoController,
+  unstarRepoController,
   updateV1RepoController,
   upsertCollaboratorController,
 } from "./repos.controller";
@@ -86,6 +92,14 @@ export function createReposRouter(limiters: RateLimiters = createRateLimiters())
     authorize("repo:delete"),
     asyncHandler(deleteV1RepoController)
   );
+  router.get(
+    "/:owner/:name/collaborators",
+    authenticate(),
+    validate(ownerRepoParamsSchema),
+    loadRepoByOwnerAndName,
+    authorize("repo:settings"),
+    asyncHandler(listCollaboratorsController)
+  );
   router.put(
     "/:owner/:name/collaborators/:username",
     authenticate(),
@@ -101,6 +115,39 @@ export function createReposRouter(limiters: RateLimiters = createRateLimiters())
     loadRepoByOwnerAndName,
     authorize("repo:settings"),
     asyncHandler(removeCollaboratorController)
+  );
+
+  router.get(
+    "/:owner/:name/star",
+    authenticate({ optional: true }),
+    validate(ownerRepoParamsSchema),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    asyncHandler(getRepoStarController)
+  );
+  router.put(
+    "/:owner/:name/star",
+    authenticate(),
+    validate(ownerRepoParamsSchema),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    asyncHandler(starRepoController)
+  );
+  router.delete(
+    "/:owner/:name/star",
+    authenticate(),
+    validate(ownerRepoParamsSchema),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    asyncHandler(unstarRepoController)
+  );
+  router.get(
+    "/:owner/:name/stargazers",
+    authenticate({ optional: true }),
+    validate(listRepoStargazersSchema),
+    loadRepoByOwnerAndName,
+    authorize("repo:view"),
+    asyncHandler(listRepoStargazersController)
   );
 
   router.post(

@@ -6,6 +6,11 @@ import { listUserReposSchema, userActivitySchema, usernameParamsSchema } from ".
 import {
   getUserActivityController,
   getUserByUsernameController,
+  getUserFollowController,
+  followUserController,
+  unfollowUserController,
+  listUserFollowersController,
+  listUserFollowingController,
   listUserReposController,
 } from "./users.controller";
 
@@ -28,6 +33,34 @@ export function createUsersRouter(): Router {
     authenticate({ optional: true }),
     validate(userActivitySchema),
     asyncHandler(getUserActivityController)
+  );
+  router.get(
+    "/:username/follow",
+    authenticate({ optional: true }),
+    validate(usernameParamsSchema),
+    asyncHandler(getUserFollowController)
+  );
+  router.put(
+    "/:username/follow",
+    authenticate(),
+    validate(usernameParamsSchema),
+    asyncHandler(followUserController)
+  );
+  router.delete(
+    "/:username/follow",
+    authenticate(),
+    validate(usernameParamsSchema),
+    asyncHandler(unfollowUserController)
+  );
+  router.get(
+    "/:username/followers",
+    validate(listUserReposSchema),
+    asyncHandler(listUserFollowersController)
+  );
+  router.get(
+    "/:username/following",
+    validate(listUserReposSchema),
+    asyncHandler(listUserFollowingController)
   );
 
   return router;

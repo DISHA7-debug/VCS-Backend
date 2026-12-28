@@ -98,3 +98,13 @@ export const removeCollaboratorSchema = {
   body: emptyBodySchema.optional(),
   query: emptyQuerySchema,
 };
+
+export const listRepoStargazersSchema = {
+  params: ownerRepoParamsSchema.params,
+  query: z
+    .object({
+      cursor: z.string().max(512).optional(),
+      limit: z.coerce.number().int().min(1).max(LIMITS.PAGE_MAX_LIMIT).optional(),
+    })
+    .strict(),
+};

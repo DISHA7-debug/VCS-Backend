@@ -11,6 +11,7 @@ import { createCorsMiddleware, createHelmetMiddleware } from "./middleware/secur
 import { createRateLimiters } from "./middleware/rateLimit";
 import { createAuthRouter } from "./modules/auth/auth.routes";
 import { createReposRouter } from "./modules/repos/repos.routes";
+import { createSearchRouter } from "./modules/search/search.routes";
 import { createMeRouter } from "./modules/users/me.routes";
 import { createUsersRouter } from "./modules/users/users.routes";
 
@@ -59,6 +60,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use("/api/v1/me", createMeRouter());
   app.use("/api/v1/users", createUsersRouter());
   app.use("/api/v1/repos", createReposRouter(limiters));
+  app.use("/api/v1/search", createSearchRouter());
 
   app.use(notFoundHandler);
   app.use(errorHandler);
