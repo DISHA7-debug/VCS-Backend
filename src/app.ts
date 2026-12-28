@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import compression from "compression";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import swaggerUi from "swagger-ui-express";
@@ -55,6 +56,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.set("trust proxy", options.trustProxy ?? getTrustProxySetting());
   app.use(requestIdMiddleware);
   app.use(metricsMiddleware);
+  app.use(compression({ threshold: 512 }));
   app.use(createHelmetMiddleware(options.nodeEnv));
   app.use(
     pinoHttp({

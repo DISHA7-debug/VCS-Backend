@@ -14,6 +14,7 @@ import {
   createStorageProviderFromEnv,
   type StorageProvider,
 } from "../../services/storage";
+import { cacheGetOrSet } from "../../services/cache/redis";
 import { ApiError } from "../../utils/apiError";
 import { clampPageLimit, decodeCursor, encodeCursor } from "../../utils/pagination";
 import { extractObjectId } from "../repos/repos.service";
@@ -221,6 +222,31 @@ export async function listRepoBranchCommits(params: {
 
 export async function getRepoCommitDetail(params: { repo: RepositoryDocument; hash: string }) {
   const repoId = extractObjectId(params.repo._id);
+  if (SHA256_HEX_REGEX.test(params.hash)) {
+    return cacheGetOrSet(`rs:commit:v1:${repoId}:${params.hash}`, 300, async () => {
+      const commit = await getCommitByHash(repoId, params.hash);
+      if (!commit) {
+        throw ApiError.notFound(`Commit '${params.hash}' not found`, "COMMIT_NOT_FOUND");
+      }
+
+      return {
+        commit: {
+          hash: commit.hash,
+          parents: commit.parents,
+          treeHash: commit.treeHash,
+          tree: commit.tree,
+          author: {
+            name: commit.author.name,
+            email: commit.author.email,
+            timestampSeconds: commit.author.timestampSeconds,
+          },
+          message: commit.message,
+          committedAt: commit.committedAt,
+        },
+      };
+    });
+  }
+
   const commit = await getCommitByHash(repoId, params.hash);
   if (!commit) {
     throw ApiError.notFound(`Commit '${params.hash}' not found`, "COMMIT_NOT_FOUND");
@@ -248,55 +274,67 @@ export async function readRepoTree(params: {
   ref: string;
   rawPath?: string | string[];
 }) {
+  const repoId = extractObjectId(params.repo._id);
   const subPath = normalizeWildcardPath(params.rawPath);
   const { commit, resolvedRef } = await resolveCommitAtRef({
     repo: params.repo,
     ref: params.ref,
   });
 
-  const prefix = subPath ? `${subPath}/` : "";
-  const dirs = new Set<string>();
-  const files: TreeListingEntry[] = [];
+  const cachedTree = await cacheGetOrSet(
+    `rs:tree:v1:${repoId}:${commit.hash}:${subPath}`,
+    300,
+    async () => {
+      const prefix = subPath ? `${subPath}/` : "";
+      const dirs = new Set<string>();
+      const files: TreeListingEntry[] = [];
 
-  for (const entry of sortTreeEntries(commit.tree)) {
-    if (prefix && !entry.path.startsWith(prefix)) {
-      continue;
+      for (const entry of sortTreeEntries(commit.tree)) {
+        if (prefix && !entry.path.startsWith(prefix)) {
+          continue;
+        }
+        const rest = prefix ? entry.path.slice(prefix.length) : entry.path;
+        const slashIdx = rest.indexOf("/");
+        if (slashIdx === -1) {
+          files.push({
+            type: "blob",
+            name: rest,
+            path: entry.path,
+            mode: entry.mode,
+            blob: entry.blob,
+            size: entry.size,
+          });
+        } else {
+          const dirName = rest.slice(0, slashIdx);
+          dirs.add(dirName);
+        }
+      }
+
+      if (subPath && dirs.size === 0 && files.length === 0) {
+        throw ApiError.notFound(`Tree path '${subPath}' not found`, "PATH_NOT_FOUND");
+      }
+
+      const dirEntries: TreeListingEntry[] = [...dirs]
+        .sort((a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")))
+        .map((dirName) => ({
+          type: "tree",
+          name: dirName,
+          path: prefix ? `${prefix}${dirName}` : dirName,
+        }));
+
+      return {
+        treeHash: commit.treeHash,
+        entries: [...dirEntries, ...files],
+      };
     }
-    const rest = prefix ? entry.path.slice(prefix.length) : entry.path;
-    const slashIdx = rest.indexOf("/");
-    if (slashIdx === -1) {
-      files.push({
-        type: "blob",
-        name: rest,
-        path: entry.path,
-        mode: entry.mode,
-        blob: entry.blob,
-        size: entry.size,
-      });
-    } else {
-      const dirName = rest.slice(0, slashIdx);
-      dirs.add(dirName);
-    }
-  }
-
-  if (subPath && dirs.size === 0 && files.length === 0) {
-    throw ApiError.notFound(`Tree path '${subPath}' not found`, "PATH_NOT_FOUND");
-  }
-
-  const dirEntries: TreeListingEntry[] = [...dirs]
-    .sort((a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")))
-    .map((dirName) => ({
-      type: "tree",
-      name: dirName,
-      path: prefix ? `${prefix}${dirName}` : dirName,
-    }));
+  );
 
   return {
     ref: resolvedRef,
     commitHash: commit.hash,
-    treeHash: commit.treeHash,
+    treeHash: cachedTree.treeHash,
     path: subPath,
-    entries: [...dirEntries, ...files],
+    entries: cachedTree.entries,
   };
 }
 
@@ -357,12 +395,22 @@ export async function readRepoBlob(params: {
     return buildPresignedPayload(entry.size > LIMITS.INLINE_BLOB_PREVIEW_BYTES ? null : null);
   }
 
-  const bytes = await storage.get(key);
-  if (!bytes) {
-    throw ApiError.notFound("Blob payload not found in object storage", "BLOB_NOT_FOUND");
-  }
+  const inlineBlob = await cacheGetOrSet(
+    `rs:blob:v1:${repoId}:${entry.blob}`,
+    300,
+    async (): Promise<{ binary: boolean; content?: string }> => {
+      const bytes = await storage.get(key);
+      if (!bytes) {
+        throw ApiError.notFound("Blob payload not found in object storage", "BLOB_NOT_FOUND");
+      }
+      if (isBinaryBuffer(bytes)) {
+        return { binary: true };
+      }
+      return { binary: false, content: bytes.toString("utf8") };
+    }
+  );
 
-  if (isBinaryBuffer(bytes)) {
+  if (inlineBlob.binary || inlineBlob.content === undefined) {
     return buildPresignedPayload(true);
   }
 
@@ -377,7 +425,7 @@ export async function readRepoBlob(params: {
     binary: false,
     encoding: "utf-8" as const,
     filename,
-    content: bytes.toString("utf8"),
+    content: inlineBlob.content,
   };
 }
 
@@ -468,138 +516,146 @@ export async function compareRepoRefs(params: {
   const repoId = extractObjectId(params.repo._id);
   const storage = params.storage ?? createStorageProviderFromEnv();
 
-  const baseMap = new Map<string, TreeEntry>(baseCommit.tree.map((e) => [e.path, e]));
-  const headMap = new Map<string, TreeEntry>(headCommit.tree.map((e) => [e.path, e]));
-  const allPaths = [...new Set([...baseMap.keys(), ...headMap.keys()])].sort((a, b) =>
-    Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"))
+  const computedDiff = await cacheGetOrSet(
+    `rs:diff:v1:${repoId}:${baseCommit.hash}:${headCommit.hash}`,
+    300,
+    async () => {
+      const baseMap = new Map<string, TreeEntry>(baseCommit.tree.map((e) => [e.path, e]));
+      const headMap = new Map<string, TreeEntry>(headCommit.tree.map((e) => [e.path, e]));
+      const allPaths = [...new Set([...baseMap.keys(), ...headMap.keys()])].sort((a, b) =>
+        Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"))
+      );
+
+      const added: Array<{ path: string; mode: string; blob: string; size: number }> = [];
+      const removed: Array<{ path: string; mode: string; blob: string; size: number }> = [];
+      const modified: Array<{
+        path: string;
+        oldBlob: string;
+        newBlob: string;
+        oldMode: string;
+        newMode: string;
+        oldSize: number;
+        newSize: number;
+        binary: boolean;
+        truncated: boolean;
+        additions: number;
+        deletions: number;
+        lines: DiffLine[];
+      }> = [];
+
+      let inlineDiffCount = 0;
+
+      for (const p of allPaths) {
+        const bEntry = baseMap.get(p);
+        const hEntry = headMap.get(p);
+
+        if (!bEntry && hEntry) {
+          added.push({
+            path: hEntry.path,
+            mode: hEntry.mode,
+            blob: hEntry.blob,
+            size: hEntry.size,
+          });
+          continue;
+        }
+
+        if (bEntry && !hEntry) {
+          removed.push({
+            path: bEntry.path,
+            mode: bEntry.mode,
+            blob: bEntry.blob,
+            size: bEntry.size,
+          });
+          continue;
+        }
+
+        if (bEntry && hEntry && (bEntry.blob !== hEntry.blob || bEntry.mode !== hEntry.mode)) {
+          if (bEntry.blob === hEntry.blob) {
+            modified.push({
+              path: p,
+              oldBlob: bEntry.blob,
+              newBlob: hEntry.blob,
+              oldMode: bEntry.mode,
+              newMode: hEntry.mode,
+              oldSize: bEntry.size,
+              newSize: hEntry.size,
+              binary: false,
+              truncated: false,
+              additions: 0,
+              deletions: 0,
+              lines: [],
+            });
+            continue;
+          }
+
+          const withinCap =
+            bEntry.size <= LIMITS.INLINE_BLOB_PREVIEW_BYTES &&
+            hEntry.size <= LIMITS.INLINE_BLOB_PREVIEW_BYTES &&
+            inlineDiffCount < MAX_COMPARE_INLINE_DIFF_FILES;
+
+          if (!withinCap) {
+            modified.push({
+              path: p,
+              oldBlob: bEntry.blob,
+              newBlob: hEntry.blob,
+              oldMode: bEntry.mode,
+              newMode: hEntry.mode,
+              oldSize: bEntry.size,
+              newSize: hEntry.size,
+              binary: false,
+              truncated: true,
+              additions: 0,
+              deletions: 0,
+              lines: [],
+            });
+            continue;
+          }
+
+          const [bufA, bufB] = await Promise.all([
+            storage.get(buildBlobObjectKey(repoId, bEntry.blob)),
+            storage.get(buildBlobObjectKey(repoId, hEntry.blob)),
+          ]);
+
+          if (!bufA || !bufB || isBinaryBuffer(bufA) || isBinaryBuffer(bufB)) {
+            modified.push({
+              path: p,
+              oldBlob: bEntry.blob,
+              newBlob: hEntry.blob,
+              oldMode: bEntry.mode,
+              newMode: hEntry.mode,
+              oldSize: bEntry.size,
+              newSize: hEntry.size,
+              binary: Boolean(bufA && bufB && (isBinaryBuffer(bufA) || isBinaryBuffer(bufB))),
+              truncated: false,
+              additions: 0,
+              deletions: 0,
+              lines: [],
+            });
+            continue;
+          }
+
+          inlineDiffCount++;
+          const diff = computeLineDiff(bufA.toString("utf8"), bufB.toString("utf8"));
+          modified.push({
+            path: p,
+            oldBlob: bEntry.blob,
+            newBlob: hEntry.blob,
+            oldMode: bEntry.mode,
+            newMode: hEntry.mode,
+            oldSize: bEntry.size,
+            newSize: hEntry.size,
+            binary: false,
+            truncated: diff.truncated,
+            additions: diff.additions,
+            deletions: diff.deletions,
+            lines: diff.lines,
+          });
+        }
+      }
+
+      return { added, removed, modified };
+    }
   );
-
-  const added: Array<{ path: string; mode: string; blob: string; size: number }> = [];
-  const removed: Array<{ path: string; mode: string; blob: string; size: number }> = [];
-  const modified: Array<{
-    path: string;
-    oldBlob: string;
-    newBlob: string;
-    oldMode: string;
-    newMode: string;
-    oldSize: number;
-    newSize: number;
-    binary: boolean;
-    truncated: boolean;
-    additions: number;
-    deletions: number;
-    lines: DiffLine[];
-  }> = [];
-
-  let inlineDiffCount = 0;
-
-  for (const p of allPaths) {
-    const bEntry = baseMap.get(p);
-    const hEntry = headMap.get(p);
-
-    if (!bEntry && hEntry) {
-      added.push({
-        path: hEntry.path,
-        mode: hEntry.mode,
-        blob: hEntry.blob,
-        size: hEntry.size,
-      });
-      continue;
-    }
-
-    if (bEntry && !hEntry) {
-      removed.push({
-        path: bEntry.path,
-        mode: bEntry.mode,
-        blob: bEntry.blob,
-        size: bEntry.size,
-      });
-      continue;
-    }
-
-    if (bEntry && hEntry && (bEntry.blob !== hEntry.blob || bEntry.mode !== hEntry.mode)) {
-      if (bEntry.blob === hEntry.blob) {
-        modified.push({
-          path: p,
-          oldBlob: bEntry.blob,
-          newBlob: hEntry.blob,
-          oldMode: bEntry.mode,
-          newMode: hEntry.mode,
-          oldSize: bEntry.size,
-          newSize: hEntry.size,
-          binary: false,
-          truncated: false,
-          additions: 0,
-          deletions: 0,
-          lines: [],
-        });
-        continue;
-      }
-
-      const withinCap =
-        bEntry.size <= LIMITS.INLINE_BLOB_PREVIEW_BYTES &&
-        hEntry.size <= LIMITS.INLINE_BLOB_PREVIEW_BYTES &&
-        inlineDiffCount < MAX_COMPARE_INLINE_DIFF_FILES;
-
-      if (!withinCap) {
-        modified.push({
-          path: p,
-          oldBlob: bEntry.blob,
-          newBlob: hEntry.blob,
-          oldMode: bEntry.mode,
-          newMode: hEntry.mode,
-          oldSize: bEntry.size,
-          newSize: hEntry.size,
-          binary: false,
-          truncated: true,
-          additions: 0,
-          deletions: 0,
-          lines: [],
-        });
-        continue;
-      }
-
-      const [bufA, bufB] = await Promise.all([
-        storage.get(buildBlobObjectKey(repoId, bEntry.blob)),
-        storage.get(buildBlobObjectKey(repoId, hEntry.blob)),
-      ]);
-
-      if (!bufA || !bufB || isBinaryBuffer(bufA) || isBinaryBuffer(bufB)) {
-        modified.push({
-          path: p,
-          oldBlob: bEntry.blob,
-          newBlob: hEntry.blob,
-          oldMode: bEntry.mode,
-          newMode: hEntry.mode,
-          oldSize: bEntry.size,
-          newSize: hEntry.size,
-          binary: Boolean(bufA && bufB && (isBinaryBuffer(bufA) || isBinaryBuffer(bufB))),
-          truncated: false,
-          additions: 0,
-          deletions: 0,
-          lines: [],
-        });
-        continue;
-      }
-
-      inlineDiffCount++;
-      const diff = computeLineDiff(bufA.toString("utf8"), bufB.toString("utf8"));
-      modified.push({
-        path: p,
-        oldBlob: bEntry.blob,
-        newBlob: hEntry.blob,
-        oldMode: bEntry.mode,
-        newMode: hEntry.mode,
-        oldSize: bEntry.size,
-        newSize: hEntry.size,
-        binary: false,
-        truncated: diff.truncated,
-        additions: diff.additions,
-        deletions: diff.deletions,
-        lines: diff.lines,
-      });
-    }
-  }
 
   return {
     baseCommit: {
@@ -614,8 +670,8 @@ export async function compareRepoRefs(params: {
       message: headCommit.message,
       committedAt: headCommit.committedAt,
     },
-    added,
-    removed,
-    modified,
+    added: computedDiff.added,
+    removed: computedDiff.removed,
+    modified: computedDiff.modified,
   };
 }

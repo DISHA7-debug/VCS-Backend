@@ -25,6 +25,7 @@ export async function listPublicReposController(req: Request, res: Response): Pr
   };
 
   const result = await listPublicRepositories(query);
+  res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
   res.status(200).json(result);
 }
 

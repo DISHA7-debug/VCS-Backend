@@ -1,10 +1,11 @@
 import Redis from "ioredis";
 import { logger } from "../../config/logger";
 
-const REDIS_OP_TIMEOUT_MS = 1000;
+const REDIS_OP_TIMEOUT_MS = 1500;
 
 let client: Redis | null = null;
 let lastWarnAt = 0;
+let connectInFlight: Promise<boolean> | null = null;
 
 function warnOnceInAWhile(err: unknown, context: string): void {
   const now = Date.now();
@@ -68,6 +69,70 @@ export function isRedisReady(): boolean {
   return client?.status === "ready";
 }
 
+/**
+ * Single-flight connection guard ensuring callers (cache ops and rate-limit-redis
+ * SCRIPT LOAD hooks) wait on one shared readiness promise until the socket is "ready".
+ */
+export async function ensureRedisReady(timeoutMs = REDIS_OP_TIMEOUT_MS): Promise<boolean> {
+  const active = getRedisClient();
+  if (!active) return false;
+  if (active.status === "ready") return true;
+  if (active.status === "end") return false;
+
+  if (connectInFlight) {
+    return connectInFlight;
+  }
+
+  connectInFlight = (async () => {
+    try {
+      if ((active.status as string) === "ready") return true;
+      if (active.status === "wait") {
+        await Promise.race([
+          active.connect(),
+          new Promise<never>((_resolve, reject) =>
+            setTimeout(() => reject(new Error("Redis connect timeout")), timeoutMs)
+          ),
+        ]);
+      }
+
+      if ((active.status as string) === "ready") return true;
+
+      return await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          cleanup();
+          resolve((active.status as string) === "ready");
+        }, timeoutMs);
+
+        const onReady = () => {
+          cleanup();
+          resolve(true);
+        };
+        const onFail = () => {
+          cleanup();
+          resolve(false);
+        };
+        const cleanup = () => {
+          clearTimeout(timer);
+          active.off("ready", onReady);
+          active.off("error", onFail);
+          active.off("close", onFail);
+        };
+
+        active.once("ready", onReady);
+        active.once("error", onFail);
+        active.once("close", onFail);
+      });
+    } catch (err) {
+      warnOnceInAWhile(err, "connect");
+      return false;
+    } finally {
+      connectInFlight = null;
+    }
+  })();
+
+  return connectInFlight;
+}
+
 export async function pingRedis(timeoutMs = 1500): Promise<{
   enabled: boolean;
   ready: boolean;
@@ -85,8 +150,9 @@ export async function pingRedis(timeoutMs = 1500): Promise<{
 
   const started = Date.now();
   try {
-    if (active.status === "wait") {
-      await active.connect();
+    const ready = await ensureRedisReady(timeoutMs);
+    if (!ready) {
+      return { enabled: true, ready: false, error: "Redis not ready" };
     }
     await Promise.race([
       active.ping(),
@@ -111,6 +177,7 @@ export async function pingRedis(timeoutMs = 1500): Promise<{
 export async function closeRedisClient(): Promise<void> {
   const active = client;
   client = null;
+  connectInFlight = null;
   if (!active) return;
 
   try {
@@ -125,30 +192,11 @@ export async function closeRedisClient(): Promise<void> {
   }
 }
 
-async function ensureConnected(instance: Redis): Promise<boolean> {
-  if (instance.status === "ready") return true;
-  if (instance.status === "wait") {
-    try {
-      await Promise.race([
-        instance.connect(),
-        new Promise<never>((_resolve, reject) =>
-          setTimeout(() => reject(new Error("Redis connect timeout")), REDIS_OP_TIMEOUT_MS)
-        ),
-      ]);
-      return (instance.status as string) === "ready";
-    } catch (err) {
-      warnOnceInAWhile(err, "connect");
-      return false;
-    }
-  }
-  return false;
-}
-
 export async function cacheGetJson<T>(key: string): Promise<T | null> {
   const active = getRedisClient();
   if (!active) return null;
   try {
-    if (!(await ensureConnected(active))) return null;
+    if (!(await ensureRedisReady())) return null;
     const raw = await active.get(key);
     if (!raw) return null;
     return JSON.parse(raw) as T;
@@ -162,7 +210,7 @@ export async function cacheSetJson(key: string, value: unknown, ttlSeconds: numb
   const active = getRedisClient();
   if (!active || ttlSeconds <= 0) return;
   try {
-    if (!(await ensureConnected(active))) return;
+    if (!(await ensureRedisReady())) return;
     await active.set(key, JSON.stringify(value), "EX", Math.floor(ttlSeconds));
   } catch (err) {
     warnOnceInAWhile(err, "cache_set");
@@ -173,7 +221,7 @@ export async function cacheDel(...keys: string[]): Promise<void> {
   const active = getRedisClient();
   if (!active || keys.length === 0) return;
   try {
-    if (!(await ensureConnected(active))) return;
+    if (!(await ensureRedisReady())) return;
     await active.del(...keys);
   } catch (err) {
     warnOnceInAWhile(err, "cache_del");
@@ -198,7 +246,7 @@ export async function getCacheVersion(namespace: string): Promise<string> {
   const active = getRedisClient();
   if (!active) return "0";
   try {
-    if (!(await ensureConnected(active))) return "0";
+    if (!(await ensureRedisReady())) return "0";
     const value = await active.get(`rs:ver:${namespace}`);
     return value || "0";
   } catch (err) {
@@ -211,7 +259,7 @@ export async function bumpCacheVersion(namespace: string): Promise<void> {
   const active = getRedisClient();
   if (!active) return;
   try {
-    if (!(await ensureConnected(active))) return;
+    if (!(await ensureRedisReady())) return;
     await active.incr(`rs:ver:${namespace}`);
   } catch (err) {
     warnOnceInAWhile(err, "cache_version_bump");

@@ -10,6 +10,7 @@ import {
   bumpCacheVersion,
   cacheGetOrSet,
   closeRedisClient,
+  ensureRedisReady,
   getCacheVersion,
   initRedisClient,
   pingRedis,
@@ -144,6 +145,17 @@ describe("Phase 4: Redis Cache, Probes (/readyz, /metrics), and Explicit DB Inde
     const readyRes = await request(app).get("/readyz");
     expect(readyRes.status).toBe(503);
     expect(readyRes.body.checks.redis).toBe("degraded");
+  });
+
+  it("handles concurrent ensureRedisReady calls and gzip compression cleanly", async () => {
+    initRedisClient(TEST_REDIS_URL);
+    const readiness = await Promise.all(Array.from({ length: 8 }, () => ensureRedisReady(2000)));
+    expect(readiness.every((v) => v === true)).toBe(true);
+
+    const app = createApp({ rateLimitEnabled: true, checkStorageReady: async () => true });
+    const res = await request(app).get("/docs/openapi.json").set("Accept-Encoding", "gzip");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-encoding"]).toBe("gzip");
   });
 
   it("idempotently ensures database indexes across all collections", async () => {
