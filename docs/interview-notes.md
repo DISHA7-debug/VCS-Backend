@@ -41,3 +41,45 @@ Plain-language notes covering key architecture and security choices in Phase 1 &
 - We show the full token **once** at creation and save only the 8-char prefix (for UI display) plus its HMAC-SHA256 `tokenHash`. Even if the database is leaked, attackers cannot reconstruct raw `rsp_...` tokens.
 - Every PAT carries narrow scopes (`repo:read`, `repo:write`, `user:read`), so a read-only CI token cannot push or delete repos.
 - Management endpoints (`/api/v1/me/tokens` and `/api/v1/me/sessions`) require **`JWT_REQUIRED` (`authType === "jwt"`)**: a leaked CLI token cannot mint more tokens, expand its own scopes, or revoke browser sessions.
+
+---
+
+## 5. Two-Phase Presigned Push Flow & Direct Object Storage
+
+- **Why bytes never stream through Node.js:** Routing large binary blobs through Express buffers memory, ties up event-loop sockets, and inflates container bandwidth/egress cost.
+- Instead, pushes run in two phases:
+  1. `POST /push/init` sends commit metadata, tree entries, and `{ hash, sizeBytes }` descriptors. The server checks existing `RepoBlob` records for **deduplication**, reserves quota atomically against `User.counts.storageBytes` and `Repository.sizeBytes`, opens a short-lived `PushSession`, and returns time-limited (`<=300s`) blob-scoped SAS/presigned `PUT` URLs **only for missing blobs**.
+  2. The CLI uploads missing blobs **directly** to Azure Blob Storage / S3 / R2 / MinIO in parallel.
+  3. `POST /push/finalize` verifies each uploaded blob's existence and SHA-256 digest (`AzureBlobStorageProvider` streams the blob back for SHA-256 + size checks because Azure SAS lacks signed upload size/checksum headers, deleting mismatches and releasing reserved quota), inserts `Commit` / `RepoBlob` documents, records `ActivityDaily` using server UTC time, and CAS-updates `Branch.head`.
+
+---
+
+## 6. Fast-Forward Pull Request Merges Without Mutable Working Trees
+
+- Rather than checking out bare Git working directories on ephemeral API containers, Pull Requests walk commit ancestry in MongoDB from `sourceBranch.head` backward along `parent` links.
+- If `targetBranch.head` is an ancestor (or target is unborn), `POST /pulls/:number/merge` performs the same optimistic CAS update `updateBranchHeadOptimistic(repoId, targetBranch, expectedTargetHead, sourceHead)` and atomically transitions the PR to `state = "merged"`.
+- If the target branch moved concurrently or diverged, MongoDB refuses cleanly with `409 NON_FAST_FORWARD`.
+
+---
+
+## 7. Real-Time Notifications & Authenticated Socket.IO
+
+- Every Socket.IO connection validates the short-lived JWT AND checks `tokenVersion` against MongoDB in `io.use(...)` middleware before joining **only** the server-derived `user:<userId>` room—never trusting client-supplied room names.
+- Triggers (`star`, `follow`, `issue.comment`, `pr.opened`, `pr.merged`) persist a `Notification` document first and emit `"notification"` to `user:<recipientId>`, triggering targeted TanStack Query invalidation on connected tabs.
+
+---
+
+## 8. Optional Redis Caching, Rate Limiting, & Graceful Degradation
+
+- `src/services/cache/redis.ts` wraps hot unparameterized Explore queries (`rs:explore:v<version>:<sort>:<limit>`) and bumps `rs:ver:explore` atomically on repo mutations—avoiding expensive Redis `KEYS`/`SCAN`.
+- Measured locally, Redis read-through caching lifted `GET /api/v1/repos?limit=20` from **1,767 RPS (`p95 16.94 ms`)** to **5,801 RPS (`p95 4.75 ms`)**.
+- Rate limiters attach `rate-limit-redis` with `passOnStoreError: true`, and BullMQ falls back to inline SMTP sending if Redis is unavailable, so transient Redis outages never take the API down.
+
+---
+
+## 9. Why MongoDB Here (vs. SQL) & What Changes at 100,000 Users
+
+- **Why MongoDB fits:** Nested tree snapshots, flexible commit/audit metadata, sparse/partial unique constraints, and atomic single-document CAS operations (`Branch`, `RefreshToken`, quota increments, `PushSession`) map directly without ORM migrations across rapid iterations.
+- **Where PostgreSQL would fit better:** Complex multi-table analytical joins, strict foreign-key cascades, and transactional multi-row billing/ledger accounting.
+- **At 100,000 users:** Replace regex-assisted search with dedicated full-text search (Atlas Search / Elasticsearch / PostgreSQL `tsvector`), move Redis to managed clustered Redis with Socket.IO Redis Adapter (`@socket.io/redis-adapter`) across multiple API replicas, split `src/worker.ts` onto auto-scaled worker containers, and add Git packfile / delta compression for large monorepos.
+
