@@ -2,12 +2,19 @@ import type { Request, Response } from "express";
 import {
   createRepository,
   deleteRepositoryByDoc,
+  listCollaborators,
   listPublicRepositories,
   removeCollaborator,
   toSafeRepoDto,
   updateRepositorySettings,
   upsertCollaborator,
 } from "./repos.service";
+import {
+  getRepoStarState,
+  listRepoStargazers,
+  starRepository,
+  unstarRepository,
+} from "./stars.service";
 
 export async function listPublicReposController(req: Request, res: Response): Promise<void> {
   const query = (res.locals.validated?.query ?? {}) as {
@@ -84,4 +91,45 @@ export async function removeCollaboratorController(req: Request, res: Response):
     meta: { ip: req.ip || "", userAgent: req.get("user-agent") || "" },
   });
   res.status(200).json({ ok: true });
+}
+
+export async function listCollaboratorsController(req: Request, res: Response): Promise<void> {
+  const result = await listCollaborators(req.repoDoc!);
+  res.status(200).json(result);
+}
+
+export async function getRepoStarController(req: Request, res: Response): Promise<void> {
+  const result = await getRepoStarState({
+    repo: req.repoDoc!,
+    viewerId: req.user?.id,
+  });
+  res.status(200).json(result);
+}
+
+export async function starRepoController(req: Request, res: Response): Promise<void> {
+  const result = await starRepository({
+    repo: req.repoDoc!,
+    actorId: req.user!.id,
+    meta: { ip: req.ip || "", userAgent: req.get("user-agent") || "" },
+  });
+  res.status(200).json(result);
+}
+
+export async function unstarRepoController(req: Request, res: Response): Promise<void> {
+  const result = await unstarRepository({
+    repo: req.repoDoc!,
+    actorId: req.user!.id,
+    meta: { ip: req.ip || "", userAgent: req.get("user-agent") || "" },
+  });
+  res.status(200).json(result);
+}
+
+export async function listRepoStargazersController(req: Request, res: Response): Promise<void> {
+  const query = (res.locals.validated?.query ?? {}) as { cursor?: string; limit?: number };
+  const result = await listRepoStargazers({
+    repo: req.repoDoc!,
+    cursor: query.cursor,
+    limit: query.limit,
+  });
+  res.status(200).json(result);
 }

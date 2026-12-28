@@ -61,6 +61,8 @@ const UserSchema = new Schema(
   }
 );
 
+UserSchema.index({ username: "text", bio: "text" }, { weights: { username: 10, bio: 2 } });
+
 export type UserDocument = InferSchemaType<typeof UserSchema> & {
   _id: mongoose.Types.ObjectId;
 };

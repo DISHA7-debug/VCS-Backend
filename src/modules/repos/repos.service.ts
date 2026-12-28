@@ -7,6 +7,7 @@ import { IssueModel } from "../../db/models/Issue";
 import { PushSessionModel } from "../../db/models/PushSession";
 import { RepoBlobModel } from "../../db/models/RepoBlob";
 import { RepositoryModel, type RepositoryDocument } from "../../db/models/Repository";
+import { StarModel } from "../../db/models/Star";
 import { UserModel } from "../../db/models/User";
 import { type PolicyRepo } from "../../policies/repoPolicy";
 import { ApiError } from "../../utils/apiError";
@@ -334,6 +335,7 @@ export async function deleteRepositoryByDoc(
     BranchModel.deleteMany({ repo: repo._id }),
     RepoBlobModel.deleteMany({ repo: repo._id }),
     PushSessionModel.deleteMany({ repo: repo._id }),
+    StarModel.deleteMany({ repo: repo._id }),
   ]);
   await RepositoryModel.deleteOne({ _id: repo._id });
   await UserModel.updateOne(
@@ -409,6 +411,32 @@ export async function upsertCollaborator(params: {
         username: c.user.username,
         role: c.role,
       })) ?? [],
+  };
+}
+
+export async function listCollaborators(repo: RepositoryDocument): Promise<{
+  collaborators: Array<{ userId: string; username: string; role: string }>;
+}> {
+  const populated = await RepositoryModel.findById(repo._id)
+    .populate("collaborators.user", "username")
+    .lean<{
+      collaborators: Array<{
+        user: { _id: unknown; username: string } | null;
+        role: string;
+      }>;
+    } | null>();
+
+  return {
+    collaborators:
+      populated?.collaborators
+        .filter((c): c is { user: { _id: unknown; username: string }; role: string } =>
+          Boolean(c.user?._id)
+        )
+        .map((c) => ({
+          userId: String(c.user._id),
+          username: c.user.username,
+          role: c.role,
+        })) ?? [],
   };
 }
 
